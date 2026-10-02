@@ -1,0 +1,39 @@
+# Windows 系统文件
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# 编辑器与 IDE
+.vscode/
+*.code-workspace
+.idea/
+*.suo
+*.user
+
+# Python 运行产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# 临时文件与备份
+*.tmp
+*.temp
+*.bak
+*.orig
+*~
+*.swp
+
+# 日志
+*.log
+
+# 下载的安装包（升级包落盘于本机配置的 download_dir；若误放入仓库目录也不入库）
+*.zip
+*.exe
+*.msi
+
+# 本机配置：机器专有值（安装目录 / 下载目录 / Git Bash 路径），每台电脑各存一份
+# 模板与字段说明见 config/machine.example.toml
+config/machine.toml

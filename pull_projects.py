@@ -1,0 +1,125 @@
+# pull_projects.py - 源码更新（浅拉取 + reset --hard，带脏工作区保护）
+# Usage:
+#   python pull_projects.py            更新跟踪的默认项目（PULL_PROJECTS）
+#   python pull_projects.py <name>     更新指定项目
+#   python pull_projects.py all        更新工作目录下全部 git 仓库
+#   python pull_projects.py help       帮助
+# 工作区有未提交改动或本地领先提交时跳过该仓库（SKIP），不执行 reset --hard；
+# all 模式始终排除本工作流仓库自身（避免 reset --hard 覆盖本仓改动）。
+
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from lib import PULL_ALL_EXCLUDE, PULL_PROJECTS, SCRIPT_DIR, WORK_DIR
+
+FETCH_TIMEOUT = 60  # 秒，fetch 单步超时（PS 版为 Start-Job 整体 60s，此处两步各 60s 近似）
+
+
+def _git(path: Path, *args, timeout=None):
+    p = subprocess.run(["git", "-C", str(path), *args],
+                       capture_output=True, text=True, timeout=timeout)
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def pull_one(name: str, path: Path, results: dict) -> None:
+    if not path.exists():
+        results[name] = "NOT FOUND"
+        print(f"=== {name} === NOT FOUND")
+        return
+    print(f"=== {name} ===")
+    try:
+        lock_file = path / ".git" / "shallow.lock"
+        if lock_file.exists():
+            lock_file.unlink()
+            time.sleep(0.5)
+        code, out = _git(path, "branch", "--show-current")
+        if code != 0:
+            raise RuntimeError(" ".join(out.split()))
+        branch = out.splitlines()[0].strip() if out.splitlines() else ""
+        if not branch:
+            raise RuntimeError("Cannot update detached HEAD repository")
+        # P0#2 防护：reset --hard 会丢弃未提交改动与未推送提交，先检查再放行
+        # 只看跟踪文件的改动（??/!! 未跟踪行不受 reset 影响）
+        code, out = _git(path, "status", "--porcelain=v1", "--untracked-files=normal")
+        if code != 0:
+            raise RuntimeError(" ".join(out.split()))
+        tracked_dirty = [l for l in out.splitlines() if l and not re.match(r"^[?!][?!] ", l)]
+        if tracked_dirty:
+            preview = "; ".join(tracked_dirty[:3])
+            results[name] = f"SKIP: dirty worktree ({len(tracked_dirty)} file(s): {preview})"
+            print("  SKIP (dirty worktree)")
+            return
+        # HEAD 领先 origin/<branch> 即存在会被 reset 丢弃的本地提交；基准取不到时不拦截
+        code, out = _git(path, "rev-list", "--count", f"origin/{branch}..HEAD")
+        ahead_line = out.splitlines()[0].strip() if out.splitlines() else ""
+        if code == 0 and re.match(r"^\d+$", ahead_line) and int(ahead_line) > 0:
+            results[name] = f"SKIP: {int(ahead_line)} unpushed commit(s) on {branch}"
+            print("  SKIP (unpushed commits)")
+            return
+        code, out = _git(path, "fetch", "--depth", "1", "origin", branch, timeout=FETCH_TIMEOUT)
+        if code != 0:
+            results[name] = f"FAILED: fetch exit {code} - {' '.join(out.split())}"
+            print(f"  FAILED (fetch, exit {code})")
+            return
+        code, out = _git(path, "reset", "--hard", f"origin/{branch}", timeout=FETCH_TIMEOUT)
+        if code != 0:
+            results[name] = f"FAILED: reset exit {code} - {' '.join(out.split())}"
+            print(f"  FAILED (reset, exit {code})")
+            return
+        results[name] = "OK"
+        print("  OK")
+    except subprocess.TimeoutExpired:
+        results[name] = "TIMEOUT"
+        print(f"  TIMEOUT ({FETCH_TIMEOUT}s)")
+    except Exception as e:
+        results[name] = f"FAILED: {e}"
+        print("  FAILED")
+
+
+def main(project_name: str = "") -> dict:
+    results = {}
+    repo_root = WORK_DIR
+    if project_name == "all":
+        # 排除工作流仓库自身：py 版自身无 .git 自然不出现；PS 版仓库目录显式排除，
+        # 避免两套工作流互相 reset（其未推送改动由自身 dirty 保护兜底）
+        self_names = {SCRIPT_DIR.name, "check_version_workflow"}
+        candidates = [d for d in repo_root.iterdir() if d.is_dir() and (d / ".git").exists()]
+        all_dirs = [d for d in candidates if d.name not in self_names and d.name not in PULL_ALL_EXCLUDE]
+        excluded = [d for d in candidates if d.name in self_names or d.name in PULL_ALL_EXCLUDE]
+        if excluded:
+            print("Excluded (self/config): " + ", ".join(d.name for d in excluded))
+        for i, d in enumerate(all_dirs):
+            pull_one(d.name, d, results)
+            if i < len(all_dirs) - 1:
+                time.sleep(0.8)
+    elif project_name:
+        pull_one(project_name, repo_root / project_name, results)
+    else:
+        for i, proj in enumerate(PULL_PROJECTS):
+            pull_one(proj, repo_root / proj, results)
+            if i < len(PULL_PROJECTS) - 1:
+                time.sleep(0.8)
+    return {"results": results}
+
+
+if __name__ == "__main__":
+    name = ""
+    if len(sys.argv) > 1 and sys.argv[1] not in ("-h", "--help", "help"):
+        name = sys.argv[1]
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help", "help"):
+        print("pull_projects.py - Shallow fetch/reset update for existing projects")
+        print()
+        print("Usage:")
+        print("  python pull_projects.py            Update tracked projects")
+        print("  python pull_projects.py <name>     Update specific project")
+        print("  python pull_projects.py all        Update all git repos under the working directory")
+        print("  python pull_projects.py help       Show this help")
+        print("  工作区有未提交改动或本地领先提交时跳过该仓库（SKIP），不执行 reset --hard")
+        print("  all 模式始终排除本工作流仓库自身（避免 reset --hard 覆盖本仓改动）")
+        print()
+        print(f"Tracked projects ({len(PULL_PROJECTS)}): {', '.join(PULL_PROJECTS)}")
+        raise SystemExit(0)
+    main(name)

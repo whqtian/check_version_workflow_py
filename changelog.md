@@ -1,0 +1,38 @@
+# Changelog
+
+## 2026-10-02 — v1.1.0：按机器启用部分追踪项目（enabled_projects），Linux/WSL 最小兼容
+
+- **feature：enabled_projects**：`config/machine.toml` 新增 `enabled_projects`（项目名列表）。缺省或空列表 = 全部启用（向后兼容）；未知项目名 → stderr WARNING 并忽略；结果顺序跟随 `VERSION_PROJECTS` 原序。`lib.py` 用 `filter_enabled_projects()` 在加载 machine.toml 后一次性重算 `VERSION_PROJECTS` 与 `PULL_PROJECTS`（后者取原列表与启用清单交集），各脚本 from-import 自动继承；九张元数据映射保持全量（单项目显式查询依赖），被过滤项目的单查在 `run_standard.py` 合法名校验处报 Unknown 属预期行为
+- **fix：Linux 兼容**：`lib.py _pid_alive` POSIX 分支改 `os.kill(pid, 0)`（ProcessLookupError → False、PermissionError → True、其他 OSError → False），锁文件不再恒判陈旧；`lib.py confirm` 的 msvcrt ImportError 回退改为 `select.select` 等待 stdin 行读（超时按 N，y/Y 开头为 Y，仍先 print Y/N）；`auto_upgrade.py _process_running` 增加 `pgrep -x` 分支（returncode 0 = 运行中）。三处均以 `sys.platform == "win32"` 分派，Windows 分支原样保留
+- **测试**：`tests/test_all.py` 平台中性化（真实报告夹具改用 `CVW_REAL_REPORT` 环境变量覆盖，缺省按平台选择 `D:\code\project_version.md` / `/mnt/d/code/project_version.md`）；新增 `TestEnabledProjectsFilter` 6 例（缺省/空/子集顺序/未知项忽略/PULL 交集/显式入参）
+- **fix：测试钉全量清单（WSL 回流）**：`TestCompareVersions` / `TestSuccessList` 的用例此前隐式消费模块级 `VERSION_PROJECTS`/`upgrade.VERSION_PROJECTS`（from-import 拷贝），在配置了 `enabled_projects` 的机器上该清单被过滤成子集，导致 `test_update_categories`（期望 `download_projects == ['dbx']`）与 `test_parse_success_section`（解析 dbx 成功节）失败。改为 setUp 把两个模块级清单钉为全量后再测，与既有 `TestEnabledProjectsFilter` 的隔离手法一致，用例不再依赖本机 machine.toml
+- **验证**：WSL Python 3.14.4 `python3 -m unittest discover -s tests` 全绿；现网 machine.toml（无 `enabled_projects` 键）下 `lib.VERSION_PROJECTS` 仍为 6 项全量；WSL machine.toml（`enabled_projects = ['oh-my-pi', 'opencode']`）下过滤为 2 项且单测仍全绿
+
+## 2026-10-02 — v1.0.2：本地超前不算待更新（AHEAD），两个更新询问按类别门控
+
+- **需求**：① MiMo-Code 本地 0.1.15 超前于上游 v0.1.14 时不应提示 Need Update；② dbx 无可下载项时不弹 auto_download 询问；③ 固定映射——下载型（dbx）→ auto_download.py，命令更新型（其余 5 个）→ auto_upgrade.py
+- **lib.py compare_versions**：新增 AHEAD 状态——规范化版本可解析且 local > github 时，状态记 AHEAD/Local ahead，不进 Update Suggestions、不计 Need Update；返回值新增 `download_projects`（有安装包的落后下载型）与 `command_projects`（落后命令型）两个分类清单
+- **run_standard.py**：结尾询问改为按类别门控——`download_projects` 非空才问 auto_download，`command_projects` 非空才问 auto_upgrade；帮助文本同步
+- **配套行为**：AHEAD 行不匹配 auto_download 的 UPDATE 行解析、也不匹配 auto_upgrade 的 UPDATE|WAIT 行解析，两脚本对 AHEAD 项目天然不动作（auto_upgrade 内部的超前排除逻辑保留为防御层）
+- **验证**：unittest 17 项全过（新增 AHEAD 不算更新、落后项按类型归档两用例）；真实全量 run_standard——Need Update: 0、两个更新询问均未出现、仅剩 pull 询问，报告 MiMo 行为 `AHEAD / Local ahead`（Batch 136）
+
+## 2026-10-02 — v1.0.1：get_local 输出顺序对齐 VERSION_PROJECTS
+
+- **现象**：run_standard 的 Step 3（get_local）输出顺序为 dbx/codex/oh-my-pi/opencode/pi/MiMo-Code——旧实现先遍历 UPGRADE_TARGETS 再遍历 PATH_VERSION_CMDS（dict 定义序），与 Step 2（get_releases）及报告表格的 VERSION_PROJECTS 顺序不一致
+- **修复**：get_local.py 改为统一按 VERSION_PROJECTS 遍历、逐项分派 exe 型 / PATH 命令型读取；输出顺序与 Step 2、报告表格完全一致（opencode/MiMo-Code/dbx/oh-my-pi/pi/codex）
+- **验证**：全量顺序对齐；单项目过滤（pi/dbx）正常；unittest 15 项回归全过
+- 注：PS 版（冻结）同源实现存在同样的顺序问题，不回改
+
+## 2026-10-02 — v1.0.0：自 PowerShell 版 v0.13.0 平行迁移为 Python 版（行为对齐）
+
+- **背景**：经用户确认的三项决策——① dbx 升级包改标准库流式下载（弃 IDM）；② PowerShell 版原目录（`..\check_version_workflow`）原样保留，本目录（`check_version_workflow_py`）为平行 Python 版；③ dbx 保持下载/替换链路不改命令更新。D:\code\.gitignore 已加 `!/check_version_workflow_py/` 白名单
+- **技术选型**：Python ≥ 3.11 仅标准库（GitHub API 用 urllib、本机配置用 tomllib、进程检测用 tasklist、文件版本用 ctypes）；零第三方依赖，两台机无需 venv
+- **模块**（与 PS 版 1:1 映射）：`lib.py`（九张元数据映射 + 比较/报告 + 锁文件 + confirm）、`check_github.py`、`get_releases.py`（releases/latest 与 tags 语义化两源）、`get_local.py`（exe 型 + PATH 命令型）、`run_standard.py`（编排/单项目/-pull/-y/三询问）、`auto_upgrade.py`（进程检测 + bash/powershell 执行）、`pull_projects.py`（脏区/未推送 SKIP + 浅拉取 reset）、`check_repos.py`/`check_shallow.py`、`auto_download.py`（流式下载替代 IDM：.part 暂存 + SHA256 + 3 次重试 + exe 探活）、`upgrade.py`（SHA256 复验/进程与文件锁检测/zip 解压覆盖/Keep 清单/FileVersionRaw 校验）
+- **机制差异**：`__JSON__` stdout 协议废弃（改函数返回 dict）；Windows Global Mutex 改 TEMP 锁文件 + PID 陈旧检测；命令解析经 `_resolve_command` 展开 .cmd/.ps1 shim（subprocess 不解析 PATHEXT）；报告读写显式 UTF-8 无 BOM 且禁用 universal newline（CRLF 契约）
+- **开发中修复**：① `read_text()` 默认 universal newline 会把报告 CRLF 转成 LF——统一 `_read_text_raw`（newline=''）读取；② 报告路径在子模块是 from-import 拷贝绑定，测试须 patch 各自模块属性而非 lib；③ GitHub API 偶发 SSL EOF 抖动（本机已知环境问题）加 3 次重试防御
+- **验证**：unittest 15 项全过（normalize/比较三态/History 裁剪/落后与超前解析/版本分段比对/成功节解析，真实报告只读夹具）；真实冒烟——check_github、get_local 六项目、get_releases（tags 实取 v2.0.22）、run_standard 全量（Need Update 1 = MiMo 超前窗口）、**报告批次号跨语言无缝衔接（PS Batch 131 → py Batch 132）**、auto_upgrade 超前跳过、auto_download 无更新分支、pull dbx OK（工作区已干净）+ 临时脏仓库 SKIP 验证、upgrade 空场景、下载函数真实下载 SHA256 一致
+- **未验项**：dbx 真实 UPDATE 时的完整下载→替换链路（当前无 UPDATE 行可触发，函数级已分测）；PS 版与 py 版并发互斥不互通（文档已注明不要并发）
+
+## 附：PowerShell 版历史
+
+PowerShell 版（`..\check_version_workflow`）变更记录见其 changelog.md（v0.1.0 → v0.13.0），该目录自 2026-10-02 起冻结为参考实现，不再演进。
