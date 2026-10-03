@@ -83,8 +83,8 @@ def main(project_name: str = "") -> dict:
     results = {}
     repo_root = WORK_DIR
     if project_name == "all":
-        # 排除工作流仓库自身：py 版自身无 .git 自然不出现；PS 版仓库目录显式排除，
-        # 避免两套工作流互相 reset（其未推送改动由自身 dirty 保护兜底）
+        # 排除两套工作流仓库自身：py 版自身与 PS 版仓库互相排除，避免 reset --hard
+        # 覆盖对方未推送的改动（PS 版 pull_projects.ps1 的排除名单同理包含本仓库）
         self_names = {SCRIPT_DIR.name, "check_version_workflow"}
         candidates = [d for d in repo_root.iterdir() if d.is_dir() and (d / ".git").exists()]
         all_dirs = [d for d in candidates if d.name not in self_names and d.name not in PULL_ALL_EXCLUDE]
@@ -102,6 +102,18 @@ def main(project_name: str = "") -> dict:
             pull_one(proj, repo_root / proj, results)
             if i < len(PULL_PROJECTS) - 1:
                 time.sleep(0.8)
+
+    # Summary（PS 版 __JSON__ 行的机器协议在 py 版由 run_standard 直接消费返回值替代，
+    # 独立运行时给人读的汇总）
+    if results:
+        ok = sum(1 for v in results.values() if v == "OK")
+        skipped = sum(1 for v in results.values() if v.startswith("SKIP"))
+        failed = len(results) - ok - skipped
+        print()
+        print("========== Summary ==========")
+        print(f"OK: {ok}")
+        print(f"Skipped: {skipped}")
+        print(f"Failed: {failed}")
     return {"results": results}
 
 

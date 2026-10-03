@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.1.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐）
+> **当前版本**：1.1.1（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐）
 
 ## 概述
 

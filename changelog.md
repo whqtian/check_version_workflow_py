@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-02 — v1.1.1：pull_projects 加人读 Summary；get_releases 重试加强至 4 次
+
+- **pull_projects.py 新增 Summary**（OK/Skipped/Failed，独立运行与被 run_standard 调用时都打印）——PS 版的总结原本是 `__JSON__` 行，py 版废弃该协议后一直缺人读汇总；run_standard 直接消费返回 dict，不受影响
+- **get_releases._http_json 重试加强**：实测 3 次尝试（间隔 1/2s，共 3s）撑不过本机 SSL 抖动窗口（oh-my-pi 三连挂记 Cannot fetch），改为 4 次尝试、间隔 1/2/4s 指数递增（覆盖 7s），与 PS 版 v0.14.2 同步
+- **验证**：unittest 全绿；pull all 真跑 12 项全 OK + Summary 正常
+- 注：v1.1.0（enabled_projects，另一并行会话完成）的改动在时序上被并入首个仓库提交 da318c8，无独立提交点
+
 ## 2026-10-02 — v1.1.0：按机器启用部分追踪项目（enabled_projects），Linux/WSL 最小兼容
 
 - **feature：enabled_projects**：`config/machine.toml` 新增 `enabled_projects`（项目名列表）。缺省或空列表 = 全部启用（向后兼容）；未知项目名 → stderr WARNING 并忽略；结果顺序跟随 `VERSION_PROJECTS` 原序。`lib.py` 用 `filter_enabled_projects()` 在加载 machine.toml 后一次性重算 `VERSION_PROJECTS` 与 `PULL_PROJECTS`（后者取原列表与启用清单交集），各脚本 from-import 自动继承；九张元数据映射保持全量（单项目显式查询依赖），被过滤项目的单查在 `run_standard.py` 合法名校验处报 Unknown 属预期行为

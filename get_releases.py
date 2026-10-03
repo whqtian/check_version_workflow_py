@@ -17,9 +17,10 @@ from lib import (REPO_MAP, TAG_VERSION_REPOS, UPDATE_CMDS, EXPECTED_FILES,
 _REPOS = [{"name": p, "owner_repo": REPO_MAP[p]} for p in VERSION_PROJECTS]
 
 
-def _http_json(url: str, headers: dict, timeout: int = 10, retries: int = 3):
-    """GET + JSON 解析；本机对 GitHub API 偶发 SSL EOF 抖动（已知环境问题，重试即恢复），
-    与 auto_download 的下载重试同策略：共 retries 次尝试，间隔递增。"""
+def _http_json(url: str, headers: dict, timeout: int = 10, retries: int = 4):
+    """GET + JSON 解析；本机对 GitHub API 偶发 SSL EOF 抖动（已知环境问题），与
+    auto_download 下载同策略但更强：共 retries 次尝试、间隔 1/2/4s 指数递增
+    （实测 3 次连挂的抖动窗口可超 3s，1/2/4 撑过 7s）。"""
     last_exc = None
     for attempt in range(1, retries + 1):
         req = Request(url, headers={**headers, "User-Agent": "check-version-workflow"})
@@ -29,7 +30,7 @@ def _http_json(url: str, headers: dict, timeout: int = 10, retries: int = 3):
         except (HTTPError, URLError, TimeoutError, OSError) as e:
             last_exc = e
             if attempt < retries:
-                time.sleep(attempt)
+                time.sleep(2 ** (attempt - 1))
     raise last_exc
 
 
