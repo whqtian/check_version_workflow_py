@@ -30,8 +30,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
-from lib import (DOWNLOAD_DIR, EXPECTED_FILES, REPORT_PATH, REPO_MAP,
-                 RESULT_PATH, VERSION_PROJECTS, _read_text_raw, confirm, normalize_version)
+from lib import (DOWNLOAD_DIR, EXPECTED_FILES, REPORT_PATH, REPO_MAP, RESULT_PATH,
+                 UPDATE_CMDS, VERSION_PROJECTS, _read_text_raw, confirm, normalize_version)
 
 HELP = """\
 auto_download.py - Streaming download of UPDATE items (GitHub release direct link)
