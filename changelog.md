@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-04 — v1.1.2：auto_download 补导入 UPDATE_CMDS（修 NameError 崩溃）
+
+- **bug**：`auto_download.py` 引用 `UPDATE_CMDS` 但 import 行漏了它（自首提交 da318c8 就存在）。该引用在下载循环内对每个待下载项执行，任何带待下载项的运行都在下载前抛 NameError 崩溃（run_standard 容错仅 WARN）。此前未触发是因为 dbx（唯一文件下载型项目）一直没有更新，本次 dbx v0.6.32 首次走到该路径
+- **修复**：import 行补 `UPDATE_CMDS`（lib.py 已定义）
+- **验证**：`-h` 冒烟通过；`auto_download.py dbx` 实测下载 v0.6.32 成功（35.65 MB，SHA256 见 download_result.md）；unittest 23 项全绿
+- PS 版无此 bug（dot-source lib.ps1，`$updateCmds` 全局可见），无需回移植
+
 ## 2026-10-02 — v1.1.1：pull_projects 加人读 Summary；get_releases 重试加强至 4 次
 
 - **pull_projects.py 新增 Summary**（OK/Skipped/Failed，独立运行与被 run_standard 调用时都打印）——PS 版的总结原本是 `__JSON__` 行，py 版废弃该协议后一直缺人读汇总；run_standard 直接消费返回 dict，不受影响
