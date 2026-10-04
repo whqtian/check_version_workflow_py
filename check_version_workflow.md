@@ -56,4 +56,4 @@
    - 下载型（dbx）：`python auto_download.py dbx` → `python upgrade.py dbx`
 5. **刷新报告**：更新后再跑一次 `python run_standard.py` 确认全 OK
 
-> **注意**：与 PowerShell 版共用同一份 `project_version.md` / `download_result.md`，两套工作流不要并发运行（各自的互斥锁不互通）。
+> **注意**：与 PowerShell 版共用同一份 `project_version.md` / `download_result.md`。两版互斥锁已统一为同一组锁文件（PS 0.15.0 起与 py 版同构互通），PS 与 py 并发运行时后到者会等待或拒绝，报告契约受锁保护。

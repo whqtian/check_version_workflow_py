@@ -25,8 +25,8 @@
 | 本机配置 | `config\machine.ps1`（PowerShell 语法） | `config\machine.toml`（TOML，标准库 tomllib） |
 | dbx 升级包下载 | IDM（IDMan.exe + DwnlData 分片轮询） | 标准库 `urllib` 流式下载（.part 暂存 + SHA256 + 重试 3 次） |
 | `__JSON__` 行协议 | 子脚本经 stdout 交换数据 | 废弃：直接函数调用返回 dict |
-| 互斥锁 | Windows Global Mutex | TEMP 下锁文件 + PID 陈旧检测 |
-| GitHub API 抖动 | 失败记 Cannot fetch，手动重跑 | `_http_json` / 下载自动重试 3 次（本机已知偶发 SSL EOF） |
+| 互斥锁 | TEMP 下锁文件 + PID 陈旧检测（0.15.0 起与 py 版同构互通，原 Global Mutex 已废弃） | TEMP 下锁文件 + PID 陈旧检测 |
+| GitHub API 抖动 | `_http_json` 自动重试 4 次（v0.14.2 起） | `_http_json` / 下载自动重试（v1.1.1 起加强至 4 次） |
 | 报告格式 | `project_version.md` / `download_result.md` | **完全一致**（批次号无缝衔接，可互相接续运行） |
 
 ## 目录结构
