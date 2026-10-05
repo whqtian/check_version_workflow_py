@@ -394,7 +394,9 @@ def write_history(file_path: Path, old_history: str, new_batch: int,
 # ------------------------------------------------------------------ 交互与互斥
 def confirm(prompt: str, auto_yes: bool = False, timeout: float = 10.0) -> bool:
     """Y/N 确认（10 秒超时缺省 N；auto_yes 快速路径；stdin 非交互立即 N）。
-    与 PS 版 Wait-YNConfirm 行为对齐：Windows 走 msvcrt 按键；POSIX 走 select + 行读。"""
+    与 PS 版 Wait-YNConfirm 行为对齐：Windows 走 msvcrt 按键，等待前后各清空一次
+    键盘缓冲区（等待前清掉残留键防"抢答"，等待后清掉本次未消费键防泄漏到下一询问）；
+    POSIX 走 select + 行读。"""
     print()
     print(prompt)
     if auto_yes:
@@ -406,6 +408,11 @@ def confirm(prompt: str, auto_yes: bool = False, timeout: float = 10.0) -> bool:
     if sys.platform == "win32":
         try:
             import msvcrt
+            # 等待前清空键盘缓冲区：上一询问按 Y 后补按的回车、或子进程运行
+            # 期间按下的键会残留到本次被立即消费（\r 按 N 处理），表现为
+            # 询问刚出现就直接出 N，用户来不及选择
+            while msvcrt.kbhit():
+                msvcrt.getwch()
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 if msvcrt.kbhit():

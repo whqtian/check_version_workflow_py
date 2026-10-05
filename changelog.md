@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — v1.1.3：confirm 等待前清空键盘缓冲区（修残留键抢答直接出 N）
+
+- **bug**：`confirm()` Windows 分支（msvcrt 路径）只在等待**结束后**清空键盘缓冲区，等待前不清。上一询问按 Y 后习惯性补按的回车、或子进程运行期间（auto_download.py 下载需数十秒）按下的任意键会残留到下一次 confirm 被立即消费——`\r` 与 `n` 同按 N 处理，表现为询问刚出现就直接出 N，用户来不及选择。实际触发：dbx v0.6.34 下载完成后 auto_download.py 内部「是否执行 upgrade.py 升级已下载的软件」询问被上一询问的回车抢答直接 N，升级未执行（dbx 停留 0.6.33.0）
+- **修复**：`lib.py confirm()` 进入等待循环前先 `while msvcrt.kbhit(): msvcrt.getwch()` 清空一次键盘缓冲区；等待后的清空保留（防本次未消费键泄漏到下一询问）。语义：只认 prompt 显示后按下的键
+- **验证**：新控制台窗口 + `WriteConsoleInputW`（CONIN$ 句柄，nLength=1）注入残留回车——修复后等满 2s 超时出 N（不再被抢答）；等待中 0.5s 注入 Y 于 0.5s 即读出 Y（清空不误伤正常交互）。两用例均过
+- **PS 版同修**：`Wait-YNConfirm` 同构问题（`[Console]::KeyAvailable` 等待前不清），同法注入验证通过（case1 等满 10.11s 出 N，case2 延迟 Y 0.68s 读到）
+
 ## 2026-10-04 — v1.1.2：auto_download 补导入 UPDATE_CMDS（修 NameError 崩溃）
 
 - **bug**：`auto_download.py` 引用 `UPDATE_CMDS` 但 import 行漏了它（自首提交 da318c8 就存在）。该引用在下载循环内对每个待下载项执行，任何带待下载项的运行都在下载前抛 NameError 崩溃（run_standard 容错仅 WARN）。此前未触发是因为 dbx（唯一文件下载型项目）一直没有更新，本次 dbx v0.6.32 首次走到该路径
