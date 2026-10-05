@@ -23,7 +23,7 @@
 | `check_github.py` | 检查 GitHub API 连通性 | `python check_github.py` |
 | `get_releases.py` | 获取 GitHub 最新版本（release/tags 两源） | `python get_releases.py [name]` |
 | `get_local.py` | 读取本地安装版本 | `python get_local.py [name]` |
-| `pull_projects.py` | git pull 更新源码（仅完整流程） | `python pull_projects.py [name/all/help]` |
+| `pull_projects.py` | git pull 更新源码（仅完整流程） | `python pull_projects.py [name.../all/help]` |
 | `run_standard.py` | 统一入口（标准/完整/单项目） | `python run_standard.py [-pull] [-y] [name]` |
 | `auto_upgrade.py` | 命令更新型项目自动升级 | `python auto_upgrade.py [name]` |
 | `auto_download.py` | 升级包流式下载（dbx） | `python auto_download.py [name] [-y]` |

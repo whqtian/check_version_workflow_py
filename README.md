@@ -94,6 +94,7 @@ python get_releases.py opencode
 python auto_upgrade.py
 python auto_download.py dbx
 python pull_projects.py all
+python pull_projects.py dbx codex     # 多选：仅更新指定仓库（空格分隔）
 python check_github.py
 
 # 单元测试

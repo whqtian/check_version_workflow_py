@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import lib  # noqa: E402
 import auto_upgrade  # noqa: E402
+import pull_projects  # noqa: E402
 import upgrade  # noqa: E402
 from lib import compare_versions, normalize_version, read_existing_history, write_history  # noqa: E402
 
@@ -286,6 +287,39 @@ class TestSuccessList(unittest.TestCase):
         self.assertEqual(items[0]["project"], "dbx")
         self.assertEqual(items[0]["tag"], "v0.6.30")
         self.assertEqual(items[0]["sha256"], "ABCD1234")
+
+
+class TestPullProjectsMultiSelect(unittest.TestCase):
+    """多选入参归一化：用不存在的项目名走 NOT FOUND 路径，不触碰真实仓库"""
+
+    def test_list_multi(self):
+        data = pull_projects.main(["__no_such_a__", "__no_such_b__"])
+        self.assertEqual(data["results"],
+                         {"__no_such_a__": "NOT FOUND", "__no_such_b__": "NOT FOUND"})
+
+    def test_string_single_backward_compatible(self):
+        data = pull_projects.main("__no_such_a__")
+        self.assertEqual(data["results"], {"__no_such_a__": "NOT FOUND"})
+
+    def test_string_multi_space_and_comma(self):
+        data = pull_projects.main("__no_such_a__, __no_such_b__  __no_such_c__")
+        self.assertEqual(list(data["results"]),
+                         ["__no_such_a__", "__no_such_b__", "__no_such_c__"])
+
+    def test_all_string_dispatches_all_mode(self):
+        # main("all") 走全量分支（run_standard.py 传 "all" 的既有路径）；
+        # 打桩 pull_one 只记录不分发，避免测试中真实 fetch/reset
+        calls = []
+        orig = pull_projects.pull_one
+        pull_projects.pull_one = lambda name, path, results: calls.append(name)
+        try:
+            pull_projects.main("all")
+        finally:
+            pull_projects.pull_one = orig
+        self.assertNotIn("all", calls)  # "all" 不应被当成仓库名
+        self.assertNotIn(lib.SCRIPT_DIR.name, calls)  # 自身仓库始终排除
+        for name in lib.PULL_ALL_EXCLUDE:
+            self.assertNotIn(name, calls)
 
 
 if __name__ == "__main__":

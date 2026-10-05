@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-05 — v1.2.0：pull_projects 支持多选项目
+
+- **feature**：`python pull_projects.py <name>...` 支持空格分隔多个项目名（如 `python pull_projects.py dbx codex`），按序逐个更新、间隔 0.8s，Summary 汇总口径不变。此前多传的参数被静默忽略（`pull_projects.py a b c` 实际只更新 a）
+- **实现**：`main()` 入参放宽为 `str | list`——str 按空格/逗号拆分为多个项目名（"all" 仅单独出现时走全量分支），list 原样使用；CLI 收集 `sys.argv[1:]` 整体传入。`run_standard.py` 既有调用（无参默认清单 / `"all"`）不受影响
+- **兼容**：单项目名、`all`、无参默认清单三种原用法语义不变
+- **验证**：新增 `TestPullProjectsMultiSelect` 4 例（list 多选 / str 单名兼容 / 空格逗号混拆保序 / `"all"` 分派且排除自身，不存在的项目名走 NOT FOUND 路径、`all` 分支打桩 pull_one 不触碰真实仓库），unittest 27 项全绿；CLI 冒烟——`-h` 显示新用法、`__no_such_a__ __no_such_b__` 两项均 NOT FOUND 且 Summary Failed: 2、真实多选 `opencode MiMo-Code` 双 OK + Summary OK: 2
+
 ## 2026-10-05 — v1.1.3：confirm 等待前清空键盘缓冲区（修残留键抢答直接出 N）
 
 - **bug**：`confirm()` Windows 分支（msvcrt 路径）只在等待**结束后**清空键盘缓冲区，等待前不清。上一询问按 Y 后习惯性补按的回车、或子进程运行期间（auto_download.py 下载需数十秒）按下的任意键会残留到下一次 confirm 被立即消费——`\r` 与 `n` 同按 N 处理，表现为询问刚出现就直接出 N，用户来不及选择。实际触发：dbx v0.6.34 下载完成后 auto_download.py 内部「是否执行 upgrade.py 升级已下载的软件」询问被上一询问的回车抢答直接 N，升级未执行（dbx 停留 0.6.33.0）

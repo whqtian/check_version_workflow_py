@@ -1,7 +1,7 @@
 # pull_projects.py - 源码更新（浅拉取 + reset --hard，带脏工作区保护）
 # Usage:
 #   python pull_projects.py            更新跟踪的默认项目（PULL_PROJECTS）
-#   python pull_projects.py <name>     更新指定项目
+#   python pull_projects.py <name>...  更新指定项目（可多选，空格分隔）
 #   python pull_projects.py all        更新工作目录下全部 git 仓库
 #   python pull_projects.py help       帮助
 # 工作区有未提交改动或本地领先提交时跳过该仓库（SKIP），不执行 reset --hard；
@@ -79,10 +79,15 @@ def pull_one(name: str, path: Path, results: dict) -> None:
         print("  FAILED")
 
 
-def main(project_name: str = "") -> dict:
+def main(projects: str | list[str] = "") -> dict:
     results = {}
     repo_root = WORK_DIR
-    if project_name == "all":
+    # str 按空格/逗号拆为多选（"all" 仅在单独出现时走全量分支）；list 原样使用
+    if isinstance(projects, str):
+        names = [n for n in re.split(r"[,\s]+", projects.strip()) if n]
+    else:
+        names = list(projects)
+    if names == ["all"]:
         # 排除两套工作流仓库自身：py 版自身与 PS 版仓库互相排除，避免 reset --hard
         # 覆盖对方未推送的改动（PS 版 pull_projects.ps1 的排除名单同理包含本仓库）
         self_names = {SCRIPT_DIR.name, "check_version_workflow"}
@@ -95,8 +100,11 @@ def main(project_name: str = "") -> dict:
             pull_one(d.name, d, results)
             if i < len(all_dirs) - 1:
                 time.sleep(0.8)
-    elif project_name:
-        pull_one(project_name, repo_root / project_name, results)
+    elif names:
+        for i, name in enumerate(names):
+            pull_one(name, repo_root / name, results)
+            if i < len(names) - 1:
+                time.sleep(0.8)
     else:
         for i, proj in enumerate(PULL_PROJECTS):
             pull_one(proj, repo_root / proj, results)
@@ -118,15 +126,13 @@ def main(project_name: str = "") -> dict:
 
 
 if __name__ == "__main__":
-    name = ""
-    if len(sys.argv) > 1 and sys.argv[1] not in ("-h", "--help", "help"):
-        name = sys.argv[1]
-    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help", "help"):
+    args = sys.argv[1:]
+    if any(a in ("-h", "--help", "help") for a in args):
         print("pull_projects.py - Shallow fetch/reset update for existing projects")
         print()
         print("Usage:")
         print("  python pull_projects.py            Update tracked projects")
-        print("  python pull_projects.py <name>     Update specific project")
+        print("  python pull_projects.py <name>...  Update specific project(s) (multi-select, space separated)")
         print("  python pull_projects.py all        Update all git repos under the working directory")
         print("  python pull_projects.py help       Show this help")
         print("  工作区有未提交改动或本地领先提交时跳过该仓库（SKIP），不执行 reset --hard")
@@ -134,4 +140,4 @@ if __name__ == "__main__":
         print()
         print(f"Tracked projects ({len(PULL_PROJECTS)}): {', '.join(PULL_PROJECTS)}")
         raise SystemExit(0)
-    main(name)
+    main(args)
