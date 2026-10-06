@@ -118,13 +118,15 @@ TAG_VERSION_REPOS = {"opencode": "v2"}
 # 命令更新型项目自动执行配置（auto_upgrade.py）：
 #   shell = bash（Git Bash -c）/ powershell（powershell.exe -NoProfile -Command）
 #   process_names = 任一进程运行则跳过（tasklist 精确映像名；空列表 = 不检测）。
+#   post_cmds = 后置命令列表（主更新命令成功后按序执行，任一失败判该项 Failed；缺省无）
+#   min_process_count = 跳过升级所需的最少同名进程数（缺省 1；opencode 常驻一个后台 service，配 2 表示仅 1 个进程不视为运行中）
 #   注意：codex 的 app-server-daemon 常驻运行且实测不影响 update，不检测；
 #         名单勿放 bun（magpie 等其他工具的 bun.exe 常驻，会误挡 omp）
 AUTO_UPGRADE = {
     "oh-my-pi": {"shell": "bash", "process_names": ["omp"]},
-    "opencode": {"shell": "bash", "process_names": ["opencode"]},
+    "opencode": {"shell": "bash", "process_names": ["opencode"], "min_process_count": 2},
     "MiMo-Code": {"shell": "bash", "process_names": ["mimo"]},
-    "pi": {"shell": "bash", "process_names": ["pi"]},
+    "pi": {"shell": "bash", "process_names": ["pi"], "post_cmds": ["pi update --extensions"]},
     "codex": {"shell": "powershell", "process_names": []},
 }
 # 文件替换型升级元数据（upgrade.py）：目前仅 dbx（唯一下载型项目）

@@ -38,7 +38,7 @@
 - **模块化**：`run_standard.py` 直接 import 子脚本模块调用 `main()`，返回 dict（PS 版的 `__JSON__` stdout 协议已废弃）
 - **互斥锁**：锁文件 `%TEMP%\cvw_version_tracking.lock`（run_standard）与 `%TEMP%\cvw_soft_upgrade.lock`（auto_upgrade / upgrade 共用），O_EXCL 原子创建 + PID 陈旧检测，120s 超时
 - **版本获取**：MiMo-Code/opencode/oh-my-pi/pi/codex 用 `--version`，dbx 用 FileVersionRaw（ctypes 实现）；opencode 的版本号取 git tags（上游 v2 只打 tag 不发 release）
-- **命令更新**：5 个命令型项目落后时按 `$autoUpgrade` 配置的 shell 自动执行更新命令（进程运行中跳过）
+- **命令更新**：5 个命令型项目落后时按 `$autoUpgrade` 配置的 shell 自动执行更新命令（同名进程数达到 `min_process_count` 阈值才判运行中并跳过，缺省 1；`opencode` 配 2 豁免常年常驻的后台 service，仅 1 个进程不视为用户在用）；配了 `post_cmds` 后置命令的项目（如 pi 的 `pi update --extensions`）在主命令成功后追加执行，任一失败判该项 Failed
 - **下载**：dbx 用标准库流式下载（.part 暂存 + SHA256 + 3 次重试），无 IDM 依赖
 - **单项目查询**：`get_releases.py opencode`、`run_standard.py opencode` 等支持仅查询单个项目
 - **历史记录**：`project_version.md` 保留最近 3 批历史，自动递增批次号，超出自动裁剪

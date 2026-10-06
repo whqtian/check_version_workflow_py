@@ -25,13 +25,17 @@ Usage:
 What it does:
   1. 从 project_version.md 的 Version Comparison 表解析命令更新型项目（lib.py
      AUTO_UPGRADE）的落后行（版本规范化不等，状态 WAIT/UPDATE）
-  2. 逐项进程检测：AUTO_UPGRADE.process_names 任一进程运行中则跳过该项（不等待、不杀进程）
-  3. 按配置的 shell 执行更新命令（UPDATE_CMDS）：bash → Git Bash -c；
-     powershell → powershell.exe -NoProfile -Command
+  2. 逐项进程检测：AUTO_UPGRADE.process_names 的同名进程数达到 min_process_count
+     （缺省 1）才视为运行中并跳过该项（不等待、不杀进程）；opencode 配 2 以豁免
+     常年常驻的后台 service——仅 1 个进程不视为用户在用，2 个及以上照旧跳过
+  3. 按配置的 shell 依次执行命令序列（UPDATE_CMDS 主更新命令 + AUTO_UPGRADE.post_cmds
+     后置命令）：bash → Git Bash -c；powershell → powershell.exe -NoProfile -Command。
+     后置命令在主命令成功后按序执行，任一失败判该项 Failed（如 pi 的 pi update --extensions）
   4. 升级后重新读取本地版本（--version），与报告 tag 规范化比对
 
 Rules:
   - 无落后项属正常结束（exit 0）；codex 常驻守护进程不影响检测（空名单，实测不影响 update）
+  - 进程检测按 min_process_count 阈值（缺省 1）判定，opencode 配 2 豁免常驻后台 service
   - 执行的是各 CLI 自己的更新命令（装最新版，不会降级）；本地超前于上游发版的项跳过
   - 与 upgrade.py（文件替换型）共用 cvw_soft_upgrade.lock 互斥锁，不会并发
   - 退出码：0 = 无失败（含全部跳过/无项）；1 = 任一项失败
@@ -40,24 +44,32 @@ Output: 控制台逐项结果 + Summary（不写结果文档）
 """
 
 
-def _process_running(name: str) -> bool:
-    """进程检测：Windows 用 tasklist 精确映像名（等价 Get-Process -Name，名单为无扩展名进程名）；
-    POSIX（Linux/WSL）用 pgrep -x 精确进程名。命令缺失或执行异常一律按未运行处理。"""
+def _process_count(name: str) -> int:
+    """同名进程计数：Windows 用 tasklist 精确映像名（等价 Get-Process -Name 计数，名单为无扩展名
+    进程名），逐行匹配以 `"{name}.exe"` 开头的行（小写比较）后返回命中行数；
+    POSIX（Linux/WSL）用 pgrep -c -x 精确进程名计数（stdout 去 strip 后转 int）。
+    命令缺失、执行异常（含超时）或 stdout 解析失败一律按 0。"""
     if sys.platform == "win32":
         try:
             p = subprocess.run(["tasklist", "/NH", "/FO", "CSV", "/FI", f"IMAGENAME eq {name}.exe"],
                                capture_output=True, text=True, timeout=15)
+            count = 0
             for line in (p.stdout or "").splitlines():
                 if line.strip().lower().startswith(f'"{name}.exe"'):
-                    return True
-            return False
+                    count += 1
+            return count
         except Exception:
-            return False
+            return 0
     try:
-        p = subprocess.run(["pgrep", "-x", name], capture_output=True, timeout=15)
-        return p.returncode == 0
+        p = subprocess.run(["pgrep", "-c", "-x", name], capture_output=True, text=True, timeout=15)
+        return int((p.stdout or "").strip())
     except Exception:
-        return False
+        return 0
+
+
+def _process_running(name: str, min_count: int = 1) -> bool:
+    """进程检测：同名进程数达到 min_count 方判运行中（缺省 1，与旧版布尔语义一致）。"""
+    return _process_count(name) >= min_count
 
 
 def get_auto_upgrade_list(filter_project: str = "") -> list:
@@ -93,29 +105,42 @@ def invoke_auto_upgrade_one(item: dict) -> str:
     proj, tag = item["project"], item["tag"]
     t = AUTO_UPGRADE[proj]
     cmd = UPDATE_CMDS[proj]
+    # 命令序列 = 主更新命令 + post_cmds 后置命令（缺省无；仅执行层配置，不进展示口径）
+    cmds = [cmd] + (t.get("post_cmds") or [])
     print(f"=== {proj} {tag}（本地 {item['local']}） ===")
 
-    # 1. 进程检测：任一名单进程在运行则跳过（不等待、不杀进程）
-    running = [pn for pn in t["process_names"] if _process_running(pn)]
+    # 1. 进程检测：同名进程数达到项目阈值（min_process_count，缺省 1）则跳过（不等待、不杀进程）
+    running = []
+    for pn in t["process_names"]:
+        count = _process_count(pn)
+        if count >= t.get("min_process_count", 1):
+            running.append(f"{pn}×{count}")
     if running:
-        print(f"  检测到进程运行中（{', '.join(running)}），已跳过 {proj} 的自动升级；请退出后手动运行: {cmd}")
+        print(f"  检测到进程运行中（{', '.join(running)}），已跳过 {proj} 的自动升级；"
+              f"请退出后手动运行: {' && '.join(cmds)}")
         return "Skipped"
 
-    # 2. 按配置的 shell 执行更新命令（subprocess 输出直通终端，返回值与输出天然分离——
-    #    PS 版 stdout 混入返回管道导致 switch 误计 Failed 的坑在 Python 不存在）
-    print(f"  执行: {cmd}（shell: {t['shell']}）")
-    if t["shell"] == "bash":
-        argv = [GIT_BASH_EXE, "-c", cmd]
-    else:
-        argv = ["powershell.exe", "-NoProfile", "-Command", cmd]
-    try:
-        proc = subprocess.run(argv)
-    except Exception as e:
-        print(f"  失败：更新命令执行异常 - {e}")
-        return "Failed"
-    if proc.returncode != 0:
-        print(f"  失败：更新命令退出码 {proc.returncode}")
-        return "Failed"
+    # 2. 按配置的 shell 逐条执行命令序列（主命令 + 后置命令；subprocess 输出直通终端，
+    #    返回值与输出天然分离——PS 版 stdout 混入返回管道导致 switch 误计 Failed 的坑在 Python 不存在）
+    for idx, c in enumerate(cmds):
+        print(f"  执行: {c}（shell: {t['shell']}）")
+        if t["shell"] == "bash":
+            argv = [GIT_BASH_EXE, "-c", c]
+        else:
+            argv = ["powershell.exe", "-NoProfile", "-Command", c]
+        try:
+            proc = subprocess.run(argv)
+        except Exception as e:
+            print(f"  失败：更新命令执行异常 - {e}")
+            return "Failed"
+        if proc.returncode != 0:
+            if idx == 0:
+                print(f"  失败：更新命令退出码 {proc.returncode}")
+            else:
+                # 后置失败：本体已更新但附带项（如 pi 的 extensions）未更新；
+                # 重跑 auto_upgrade 因无落后项不会自愈，必须显式判 Failed 引人关注
+                print(f"  失败：后置命令退出码 {proc.returncode}（{c}）")
+            return "Failed"
 
     # 3. 升级后校验：重新读本地版本，与报告 tag 规范化比对
     after = path_command_version(PATH_VERSION_CMDS[proj])

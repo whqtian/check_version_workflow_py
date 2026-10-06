@@ -1,12 +1,15 @@
 # tests/test_all.py - Python 版单元测试（python -m unittest discover -s tests -v）
 # 报告解析测试使用真实 project_version.md 做只读夹具 + 临时文件，不污染真实报告。
 
+import io
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -252,6 +255,156 @@ class TestAutoUpgradeList(unittest.TestCase):
     def test_equal_excluded(self):
         self._set_report("| codex | rust-v0.160.0 | 0.160.0 | OK | 176 |  | No change |\r\n")
         self.assertEqual(auto_upgrade.get_auto_upgrade_list("codex"), [])
+
+
+class TestPostCmds(unittest.TestCase):
+    """invoke_auto_upgrade_one 命令序列：主命令（UPDATE_CMDS）+ 后置命令（AUTO_UPGRADE.post_cmds）。
+    全部打桩（subprocess/版本查询/进程检测），不执行真实更新命令、不读写真实报告。"""
+
+    def setUp(self):
+        # from-import 拷贝：须 patch auto_upgrade 模块自身的绑定
+        self._orig_run = auto_upgrade.subprocess.run
+        self._orig_version = auto_upgrade.path_command_version
+        self._orig_proc = auto_upgrade._process_count
+        self.calls = []        # subprocess 收到的 argv（断言 argv[-1] = 命令原文）
+        self.version_calls = 0
+        self.rcs = []          # 按调用顺序预设退出码，缺省 0
+        self.after = ""        # path_command_version 假返回值（升级后本地版本）
+
+        def fake_run(argv, *a, **kw):
+            self.calls.append(argv)
+            return SimpleNamespace(returncode=self.rcs.pop(0) if self.rcs else 0)
+
+        def fake_version(cmd):
+            self.version_calls += 1
+            return self.after
+
+        auto_upgrade.subprocess.run = fake_run
+        auto_upgrade.path_command_version = fake_version
+        auto_upgrade._process_count = lambda name: 0
+
+    def tearDown(self):
+        auto_upgrade.subprocess.run = self._orig_run
+        auto_upgrade.path_command_version = self._orig_version
+        auto_upgrade._process_count = self._orig_proc
+
+    def test_pi_post_cmd_runs_after_main(self):
+        # pi 配了 post_cmds：pi update 成功后再追加 pi update --extensions；版本查询恰一次
+        self.after = "1.2.0"
+        r = auto_upgrade.invoke_auto_upgrade_one(
+            {"project": "pi", "tag": "v1.2.0", "local": "1.1.0"})
+        self.assertEqual(r, "OK")
+        self.assertEqual([c[-1] for c in self.calls],
+                         ["pi update", "pi update --extensions"])
+        self.assertEqual(self.version_calls, 1)
+
+    def test_pi_post_cmd_failure_marks_failed(self):
+        # 后置命令失败：pi 本体已更新但 extensions 未更新；重跑 auto_upgrade 因无落后项
+        # 不会自愈，必须显式判 Failed，且不再做版本校验查询
+        self.rcs = [0, 1]
+        self.after = "1.2.0"
+        r = auto_upgrade.invoke_auto_upgrade_one(
+            {"project": "pi", "tag": "v1.2.0", "local": "1.1.0"})
+        self.assertEqual(r, "Failed")
+        self.assertEqual([c[-1] for c in self.calls],
+                         ["pi update", "pi update --extensions"])
+        self.assertEqual(self.version_calls, 0)
+
+    def test_codex_without_post_cmd_single_call(self):
+        # 无 post_cmds 的项目（codex）：仅一条主命令，文案与旧行为一致（回归防护）
+        self.after = "0.160"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            r = auto_upgrade.invoke_auto_upgrade_one(
+                {"project": "codex", "tag": "rust-v0.160.0", "local": "0.159.0"})
+        out = buf.getvalue()
+        self.assertEqual(r, "OK")
+        self.assertEqual([c[-1] for c in self.calls], ["codex update"])
+        self.assertEqual(self.version_calls, 1)
+        self.assertIn("  执行: codex update（shell: powershell）", out)
+        self.assertIn("  成功（本地版本 0.160）", out)
+
+
+class TestProcessCount(unittest.TestCase):
+    """_process_count / _process_running 数量阈值（AUTO_UPGRADE.min_process_count）：
+    Windows tasklist 行计数 + min_count 门限，以及 invoke_auto_upgrade_one 的跳过判定。
+    全部打桩（subprocess.run / _process_count / 版本查询），不执行真实命令、不触碰真实进程。"""
+
+    def setUp(self):
+        # from-import 拷贝：须 patch auto_upgrade 模块自身的绑定
+        self._orig_run = auto_upgrade.subprocess.run
+        self._orig_count = auto_upgrade._process_count
+        self._orig_version = auto_upgrade.path_command_version
+        self._orig_platform = auto_upgrade.sys.platform
+        self.stdout = ""      # 假 tasklist 输出（win32 分支专用）
+        self.calls = []       # subprocess 收到的 argv（断言 argv[-1] = 命令原文）
+        # sys.platform 是共享 sys 模块属性：钉为 win32 测 Windows 行计数分支，tearDown 还原
+        auto_upgrade.sys.platform = "win32"
+
+        def fake_run(argv, *a, **kw):
+            self.calls.append(argv)
+            return SimpleNamespace(returncode=0, stdout=self.stdout)
+
+        auto_upgrade.subprocess.run = fake_run
+
+    def tearDown(self):
+        auto_upgrade.subprocess.run = self._orig_run
+        auto_upgrade._process_count = self._orig_count
+        auto_upgrade.path_command_version = self._orig_version
+        setattr(auto_upgrade.sys, "platform", self._orig_platform)
+
+    def test_two_processes_reach_threshold(self):
+        # tasklist 命中 2 行 → count 2：min_count=2 True、=3 False、缺省 True（旧布尔语义）
+        self.stdout = ('"opencode.exe","111","Console","1","120,000 K"\r\n'
+                       '"opencode.exe","222","Console","1","130,000 K"\r\n')
+        self.assertEqual(auto_upgrade._process_count("opencode"), 2)
+        self.assertTrue(auto_upgrade._process_running("opencode", min_count=2))
+        self.assertFalse(auto_upgrade._process_running("opencode", min_count=3))
+        self.assertTrue(auto_upgrade._process_running("opencode"))
+
+    def test_single_process_below_threshold(self):
+        # 仅 1 行（opencode 常驻后台 service 的形态）：count 1，min_count=1 True、=2 False
+        self.stdout = '"opencode.exe","111","Console","1","120,000 K"\r\n'
+        self.assertEqual(auto_upgrade._process_count("opencode"), 1)
+        self.assertTrue(auto_upgrade._process_running("opencode"))
+        self.assertFalse(auto_upgrade._process_running("opencode", min_count=2))
+
+    def test_no_match_zero(self):
+        # 无命中行（tasklist 提示语不以 "opencode.exe" 开头）→ count 0，不视为运行中
+        self.stdout = 'INFO: No tasks are running which match the specified criteria.\r\n'
+        self.assertEqual(auto_upgrade._process_count("opencode"), 0)
+        self.assertFalse(auto_upgrade._process_running("opencode"))
+
+    def test_tasklist_exception_zero(self):
+        # tasklist 缺失/异常（含超时）一律按 0，不误判为运行中
+        def boom(argv, *a, **kw):
+            raise OSError("tasklist not found")
+
+        auto_upgrade.subprocess.run = boom
+        self.assertEqual(auto_upgrade._process_count("opencode"), 0)
+        self.assertFalse(auto_upgrade._process_running("opencode"))
+
+    def test_invoke_single_process_not_blocked(self):
+        # opencode 配 min_process_count=2：仅 1 个进程不阻塞，走正常升级（版本匹配 → OK）
+        auto_upgrade._process_count = lambda name: 1
+        auto_upgrade.path_command_version = lambda cmd: "2.0.24"
+        r = auto_upgrade.invoke_auto_upgrade_one(
+            {"project": "opencode", "tag": "v2.0.24", "local": "2.0.23"})
+        self.assertEqual(r, "OK")
+        self.assertEqual([c[-1] for c in self.calls], ["opencode upgrade"])
+
+    def test_invoke_two_processes_skipped(self):
+        # 2 个进程达到阈值 → Skipped，跳过文案带实际进程数（opencode×2），不执行更新命令
+        auto_upgrade._process_count = lambda name: 2
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            r = auto_upgrade.invoke_auto_upgrade_one(
+                {"project": "opencode", "tag": "v2.0.24", "local": "2.0.23"})
+        out = buf.getvalue()
+        self.assertEqual(r, "Skipped")
+        self.assertIn("检测到进程运行中（opencode×2）", out)
+        self.assertIn("已跳过 opencode 的自动升级", out)
+        self.assertEqual(self.calls, [])
 
 
 class TestVersionMatch(unittest.TestCase):

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-10-06 — v1.4.0：opencode 进程检测改按数量阈值（豁免常驻后台 service）
+
+- **feature**：`lib.py AUTO_UPGRADE` 新增可选键 `min_process_count`（跳过升级所需的最少同名进程数，缺省 1）。`AUTO_UPGRADE["opencode"]` 配 `2`——opencode 常年常驻一个后台 service 进程，此前检测到 1 个进程即判「用户在用」跳过升级；配 2 后仅 1 个进程不视为运行中、不阻塞升级，2 个及以上才跳过。其余四项（oh-my-pi/MiMo-Code/pi/codex）不配该键，阈值缺省 1，行为不变
+- **实现**：`auto_upgrade.py` 把 `_process_running` 拆为 `_process_count(name) -> int`（Windows 沿用 tasklist `/NH /FO CSV /FI "IMAGENAME eq {name}.exe"` 与 `"{name}.exe"` 开头的小写行匹配，改为返回命中行数；POSIX 改 `pgrep -c -x name`，stdout 去 strip 后转 int，解析失败或异常按 0；tasklist 异常/超时按 0）与薄封装 `_process_running(name, min_count=1) -> bool`（`_process_count(name) >= min_count`，缺省 1 与旧布尔语义一致）。`invoke_auto_upgrade_one` 进程检测块改为逐个 process_name 取 `t.get("min_process_count", 1)`，`_process_count(pn)` 达到阈值则记入 running 并带实际进程数展示（如 `opencode×2`），跳过文案其余部分与命令序列/后置命令/版本校验分支零改动
+- **契约**：`UPDATE_CMDS`（报告展示口径）与 `post_cmds` 机制均未动；`min_process_count` 只进执行层配置 `AUTO_UPGRADE`（仅 auto_upgrade.py 消费）；project_version.md 报告格式不变；PowerShell 版已冻结不回移植
+- **文档**：README 第 3 行当前版本同步 1.4.0；check_version_workflow.md「命令更新」设计条目补阈值说明；`auto_upgrade.py -h` 的 What it does 第 2 点与 Rules 补 min_process_count 语义；`lib.py` AUTO_UPGRADE 注释块补键说明
+- **验证**：新增 `TestProcessCount` 6 例（tasklist 两行 → count 2 且 min_count=2 True / min_count=3 False / 缺省 True；一行 → count 1 且 min_count=1 True / min_count=2 False；无命中行 → 0；tasklist 抛异常 → 0；集成：patch `_process_count` 返回 1 → opencode 走升级 OK 且仅执行 `opencode upgrade`，返回 2 → Skipped 且输出含 `opencode×2` 且未执行任何命令），unittest 36 项全绿；`python auto_upgrade.py -h` 退出码 0 且含 min_process_count 说明；`python -c "import lib; print(lib.AUTO_UPGRADE['opencode'])"` 显示 min_process_count。全程未执行真实 opencode upgrade、未杀任何进程
+
+## 2026-10-06 — v1.3.0：pi 升级后自动执行 pi update --extensions
+
+- **feature**：命令更新型项目支持「后置命令」。`lib.py AUTO_UPGRADE` 新增可选键 `post_cmds`（后置命令列表，主更新命令成功后按序执行，任一失败判该项 Failed；缺省无），`AUTO_UPGRADE["pi"]` 配 `["pi update --extensions"]`——实测 `pi update` 只会打印 "Extensions are skipped. Run pi update --extensions to update."，追加执行该命令 extensions 才真正更新。其余四项（oh-my-pi/opencode/MiMo-Code/codex）不配后置命令，行为不变
+- **实现**：`auto_upgrade.py invoke_auto_upgrade_one` 把「主命令 + post_cmds」统一为命令序列，逐条按既有 shell 分派执行（bash → `[GIT_BASH_EXE, "-c", c]`；powershell → `["powershell.exe", "-NoProfile", "-Command", c]`），每条打印 `  执行: {c}（shell: {t['shell']}）`；主命令失败沿用旧文案 `  失败：更新命令退出码 {rc}` 直接 Failed，不执行后置命令；后置命令失败打印 `  失败：后置命令退出码 {rc}（{c}）` 判 Failed（pi 本体已更新但 extensions 未更新，重跑 auto_upgrade 因无落后项不会自愈，必须显式报 Failed 引人关注）；主命令与后置全部成功后版本校验逻辑原样保留，仍只校验主命令版本；进程跳过（Skipped）分支的手动命令提示拼上后置命令（pi 显示 `pi update && pi update --extensions`），无后置项目文案不变
+- **契约**：`UPDATE_CMDS`（报告展示口径，同时被 get_releases.py / lib.compare_versions / auto_download.py 消费）只字未动；后置命令只进执行层配置 `AUTO_UPGRADE`（仅 auto_upgrade.py 消费）；project_version.md 报告格式不变；PowerShell 版已冻结不回移植
+- **文档**：README 第 17 行 pi 更新提示列改为 `pi update`（+ 后置自动执行 `pi update --extensions`）、第 3 行当前版本更正 1.3.0；check_version_workflow.md「命令更新」设计条目补后置命令说明；`auto_upgrade.py -h` 的 What it does 第 3 点补 post_cmds 说明
+- **验证**：新增 `TestPostCmds` 3 例（pi 两次调用按序为 `pi update`、`pi update --extensions`，均 rc=0 且版本匹配 → OK 且版本查询恰一次；后置命令 rc=1 → Failed 且未调用版本查询；codex 无 post_cmds 仅一次调用、执行/成功文案不变），unittest 30 项全绿；`python auto_upgrade.py -h` 退出码 0 且含 post_cmds 说明；`python -c "import lib; print(lib.AUTO_UPGRADE['pi'])"` 显示 post_cmds。全程未执行真实 `pi update`、未触碰网络
+
 ## 2026-10-05 — v1.2.0：pull_projects 支持多选项目
 
 - **feature**：`python pull_projects.py <name>...` 支持空格分隔多个项目名（如 `python pull_projects.py dbx codex`），按序逐个更新、间隔 0.8s，Summary 汇总口径不变。此前多传的参数被静默忽略（`pull_projects.py a b c` 实际只更新 a）

@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.1.1（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐）
+> **当前版本**：1.4.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级）
 
 ## 概述
 
@@ -14,7 +14,7 @@
 | **MiMo-Code** | XiaomiMiMo/MiMo-Code | 官方安装器（`~\.mimocode\bin`） | `mimo --version` | `mimo upgrade` |
 | **dbx** | t8y2/dbx | `install_dirs.dbx` | FileVersionRaw | GitHub release 下载（流式） |
 | **oh-my-pi** | can1357/oh-my-pi | bun 全局（`omp.exe`） | `omp --version` | `omp update` |
-| **pi** | earendil-works/pi | 官方安装器（`~\.pi\agent\bin`） | `pi --version` | `pi update` |
+| **pi** | earendil-works/pi | 官方安装器（`~\.pi\agent\bin`） | `pi --version` | `pi update`（+ 后置自动执行 `pi update --extensions`） |
 | **codex** | openai/codex | npm 全局 | `codex --version` | `codex update` |
 
 ## 与 PowerShell 版的差异
