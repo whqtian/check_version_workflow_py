@@ -31,11 +31,11 @@ __pycache__/
 
 # 下载的安装包（升级包落盘于本机配置的 download_dir；若误放入仓库目录也不入库）
 *.zip
+*.exe
+*.msi
 
 # 本地代码索引（codegraph，机器本地产物，init/sync 自动重建）
 .codegraph/
-*.exe
-*.msi
 
 # 本机配置：机器专有值（安装目录 / 下载目录 / Git Bash 路径），每台电脑各存一份
 # 模板与字段说明见 config/machine.example.toml
