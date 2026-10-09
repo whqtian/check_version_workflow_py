@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.4.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级）
+> **当前版本**：1.5.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档）
 
 ## 概述
 

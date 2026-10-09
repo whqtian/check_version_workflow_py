@@ -49,6 +49,9 @@ DOWNLOAD_DIR = Path(MACHINE.get("download_dir") or Path.home() / "Downloads")
 GIT_BASH_EXE = MACHINE.get("git_bash_exe") or r"C:\Program Files\Git\bin\bash.exe"
 PULL_ALL_EXCLUDE = [x for x in (MACHINE.get("pull_all_exclude") or []) if x]
 _INSTALL_DIRS = MACHINE.get("install_dirs") or {}
+# 下载型项目升级成功后的安装包归档目录（本机专有，不入库；键名同 install_dirs）。
+# 未配置的项目不归档——家里电脑的 machine.toml 无此键，功能自动关闭。
+ARCHIVE_DIRS = MACHINE.get("archive_dirs") or {}
 
 # -------------------------------------------------------------- 项目级元数据
 # 九张映射与 PowerShell 版 lib.ps1 $* 一一对应（2026-10-02 v0.13.0 形态）。
