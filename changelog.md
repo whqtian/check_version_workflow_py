@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-09 — v1.5.0：升级后归档安装包并清理旧包；进程检测容错解码
+
+- **feature**：下载型项目升级成功后自动归档安装包。`lib.py` 新增 `ARCHIVE_DIRS`（读 `machine.toml` 的 `[archive_dirs]`，键名同 `install_dirs`）；`upgrade.py` 在 `invoke_upgrade_one` 版本校验通过后调用 `_archive_installer`——把安装包移到 `archive_dirs.<项目>` 目录，并把该目录下「同产品同格式」的旧包移入回收站。未配置 `archive_dirs` 的项目不归档：该键只存在于本机 `machine.toml`（被 `.gitignore` 排除、不入库），家里电脑读到空配置直接返回，行为与本功能加入前完全一致
+- **实现**：旧包匹配式由新包名派生（`_archive_pattern`）——把首个点分版本号替换为 `*`，如 `DBX_0.6.37_x64-portable.zip` → `DBX_*_x64-portable.zip`（`x64` 不带点不会被误替换；包名无点分版本号则不清理）。归档目录是混放多类工具的共享目录（DbGate/Navicat/Toad/`sq-*.zip` 等），故只用窄匹配的**非递归** `glob`，且本次归档的新包按名排除。删除走回收站：`_recycle_delete` 用标准库 `ctypes` 调 `SHFileOperationW` + `FOF_ALLOWUNDO`（项目约定零第三方依赖），以「文件是否已不在」判定结果而不轻信返回码，非 Windows 平台跳过。钩子位于版本校验成功之后，`-WhatIf` 提前 return 不触发，升级失败也不归档（安装包留在下载目录便于重试）
+- **fix**：`upgrade.py _process_running` 的 `subprocess.run(..., text=True)` 未指定 `errors`。tasklist 把「信息: 没有运行的任务匹配指定标准。」按本机代码页 **CP936** 写到 **stdout**，而本机 Python 以 **UTF-8** 解码 → 读线程 `UnicodeDecodeError` → **整段 stdout 丢失**。此前表现为升级 dbx 时控制台刷一段 Thread-1 traceback；进程未运行时结果碰巧正确，但映像名或输出一旦含非 ASCII 就会误判「未运行」，进而替换正在运行程序的文件。改为 `errors="replace"`（一行）：仅匹配 ASCII 映像名前缀，容错解码后中文提示变替换符、CSV 行不受影响
+- **契约**：`_process_running` 签名与返回值语义不变；`UPGRADE_META` / `install_dirs` / `download_dir` / 报告格式均未动；`auto_download.py _probe_version` 存在同类潜在解码问题，本次按「不扩散」原则未改
+- **文档**：README 第 3 行当前版本同步 1.5.0 并补归档说明；check_version_workflow.md「设计要点」新增「安装包归档」条目；`config/machine.example.toml` 补 `[archive_dirs]` 说明（注释态，本身不生效）；`upgrade.py -h` 的 What it does 第 5 点与 Rules 补归档语义
+- **验证**：新增 `TestArchiveInstaller` 7 例（匹配式只替换点分版本号、`x64` 不被误替换；未配置时安装包原地不动且不删任何东西；其他项目不归档；新包入库且仅同命名规则旧包进回收站、无关 `sq-*.zip` 保留；同名重跑不误删新包；安装包缺失只告警不动归档目录；无版本号包名不清理）。回收站删除实测：在 `$Recycle.Bin` 中找到被删文件的原内容字节，确认可恢复而非永久删除。真实端到端：dbx 0.6.37 升级成功 → 新包归档至 `G:\SoftWare\数据库工具\` → 旧 0.6.35 进回收站 → `sq-0.54.1-windows-amd64.zip` 完好。修复复现与确认：修复前 `py -c "import upgrade; upgrade._process_running('DBX')"` 抛 Thread-1 `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd0`，修复后无异常且返回 `False`、`_process_running('python')`（正在运行）返回 `True`。unittest 43 项全绿（1 skip 为真实报告夹具缺省）
+
 ## 2026-10-06 — v1.4.0：opencode 进程检测改按数量阈值（豁免常驻后台 service）
 
 - **feature**：`lib.py AUTO_UPGRADE` 新增可选键 `min_process_count`（跳过升级所需的最少同名进程数，缺省 1）。`AUTO_UPGRADE["opencode"]` 配 `2`——opencode 常年常驻一个后台 service 进程，此前检测到 1 个进程即判「用户在用」跳过升级；配 2 后仅 1 个进程不视为运行中、不阻塞升级，2 个及以上才跳过。其余四项（oh-my-pi/MiMo-Code/pi/codex）不配该键，阈值缺省 1，行为不变

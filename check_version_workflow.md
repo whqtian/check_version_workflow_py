@@ -40,6 +40,7 @@
 - **版本获取**：MiMo-Code/opencode/oh-my-pi/pi/codex 用 `--version`，dbx 用 FileVersionRaw（ctypes 实现）；opencode 的版本号取 git tags（上游 v2 只打 tag 不发 release）
 - **命令更新**：5 个命令型项目落后时按 `$autoUpgrade` 配置的 shell 自动执行更新命令（同名进程数达到 `min_process_count` 阈值才判运行中并跳过，缺省 1；`opencode` 配 2 豁免常年常驻的后台 service，仅 1 个进程不视为用户在用）；配了 `post_cmds` 后置命令的项目（如 pi 的 `pi update --extensions`）在主命令成功后追加执行，任一失败判该项 Failed
 - **下载**：dbx 用标准库流式下载（.part 暂存 + SHA256 + 3 次重试），无 IDM 依赖
+- **安装包归档**：下载型项目升级成功后，`upgrade.py` 把安装包移到本机 `config\machine.toml` 的 `[archive_dirs]` 所配目录，并把该目录下同命名规则（首个点分版本号替换为 `*`，如 `DBX_*_x64-portable.zip`）的旧包移入回收站；未配置 `archive_dirs` 的项目不归档，故该能力只在本机生效
 - **单项目查询**：`get_releases.py opencode`、`run_standard.py opencode` 等支持仅查询单个项目
 - **历史记录**：`project_version.md` 保留最近 3 批历史，自动递增批次号，超出自动裁剪
 - **报告兼容**：与 PowerShell 版共用同一份报告，批次号跨语言无缝衔接

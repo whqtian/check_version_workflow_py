@@ -442,6 +442,108 @@ class TestSuccessList(unittest.TestCase):
         self.assertEqual(items[0]["sha256"], "ABCD1234")
 
 
+class TestArchiveInstaller(unittest.TestCase):
+    """安装包归档（本机专有）：匹配式派生、旧包挑选、未配置时完全跳过。
+    _recycle_delete 打桩为真实删除 + 记录调用，不触碰系统回收站。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.dl = self.tmp / "download"
+        self.arc = self.tmp / "archive"
+        self.dl.mkdir()
+        self.arc.mkdir()
+        self._orig_dirs = upgrade.ARCHIVE_DIRS
+        self._orig_del = upgrade._recycle_delete
+        self.deleted = []
+
+        def fake_delete(paths):
+            paths = list(paths)
+            self.deleted += [p.name for p in paths]
+            for p in paths:
+                p.unlink()
+            return paths, []
+
+        upgrade._recycle_delete = fake_delete
+
+    def tearDown(self):
+        upgrade.ARCHIVE_DIRS = self._orig_dirs
+        upgrade._recycle_delete = self._orig_del
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_pattern_replaces_version_only(self):
+        # x64 不带点，不能被当成版本号替换掉，否则会把 sq- 之类无关包一起删掉
+        self.assertEqual(upgrade._archive_pattern("DBX_0.6.37_x64-portable.zip"),
+                         "DBX_*_x64-portable.zip")
+        self.assertEqual(upgrade._archive_pattern("Tool_1.2.3.zip"), "Tool_*.zip")
+        self.assertEqual(upgrade._archive_pattern("nodigits.zip"), "")
+
+    def test_unconfigured_is_noop(self):
+        # 家里电脑 machine.toml 无 archive_dirs：安装包原地不动，不删任何东西
+        upgrade.ARCHIVE_DIRS = {}
+        src = self.dl / "DBX_0.6.37_x64-portable.zip"
+        src.write_bytes(b"x")
+        upgrade._archive_installer({"file": str(src)}, "dbx")
+        self.assertTrue(src.is_file())
+        self.assertEqual(self.deleted, [])
+
+    def test_other_project_not_archived(self):
+        # 只配了 dbx：其他项目的安装包不归档（archive_dirs 按项目名查）
+        upgrade.ARCHIVE_DIRS = {"dbx": str(self.arc)}
+        src = self.dl / "other-1.0.0.zip"
+        src.write_bytes(b"x")
+        upgrade._archive_installer({"file": str(src)}, "opencode")
+        self.assertTrue(src.is_file())
+        self.assertEqual(self.deleted, [])
+
+    def test_moves_new_and_deletes_only_same_shape(self):
+        # 新包入库；旧版同命名规则进回收站；归档目录里的无关 zip 必须保留
+        upgrade.ARCHIVE_DIRS = {"dbx": str(self.arc)}
+        (self.arc / "DBX_0.6.35_x64-portable.zip").write_bytes(b"old")
+        (self.arc / "sq-0.54.1-windows-amd64.zip").write_bytes(b"other")
+        src = self.dl / "DBX_0.6.37_x64-portable.zip"
+        src.write_bytes(b"new")
+        with redirect_stdout(io.StringIO()):
+            upgrade._archive_installer({"file": str(src)}, "dbx")
+        self.assertFalse(src.exists())
+        self.assertTrue((self.arc / "DBX_0.6.37_x64-portable.zip").is_file())
+        self.assertFalse((self.arc / "DBX_0.6.35_x64-portable.zip").exists())
+        self.assertTrue((self.arc / "sq-0.54.1-windows-amd64.zip").is_file())
+        self.assertEqual(self.deleted, ["DBX_0.6.35_x64-portable.zip"])
+
+    def test_same_version_redownload_replaces(self):
+        # 重跑升级（同名包）不能把刚归档的新包也当旧包删掉
+        upgrade.ARCHIVE_DIRS = {"dbx": str(self.arc)}
+        (self.arc / "DBX_0.6.37_x64-portable.zip").write_bytes(b"stale")
+        src = self.dl / "DBX_0.6.37_x64-portable.zip"
+        src.write_bytes(b"new")
+        upgrade._archive_installer({"file": str(src)}, "dbx")
+        self.assertEqual((self.arc / "DBX_0.6.37_x64-portable.zip").read_bytes(), b"new")
+        self.assertEqual(self.deleted, [])
+
+    def test_missing_installer_warns_and_keeps(self):
+        # 安装包已被移走：只告警，不动归档目录
+        upgrade.ARCHIVE_DIRS = {"dbx": str(self.arc)}
+        (self.arc / "DBX_0.6.35_x64-portable.zip").write_bytes(b"old")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            upgrade._archive_installer(
+                {"file": str(self.dl / "DBX_9.9.9_x64-portable.zip")}, "dbx")
+        self.assertIn("跳过归档", buf.getvalue())
+        self.assertTrue((self.arc / "DBX_0.6.35_x64-portable.zip").is_file())
+        self.assertEqual(self.deleted, [])
+
+    def test_no_version_token_keeps_everything(self):
+        # 包名无点分版本号 → 不清理（保守，避免误删），但仍完成归档
+        upgrade.ARCHIVE_DIRS = {"dbx": str(self.arc)}
+        (self.arc / "whatever.zip").write_bytes(b"keep")
+        src = self.dl / "nodigits.zip"
+        src.write_bytes(b"new")
+        upgrade._archive_installer({"file": str(src)}, "dbx")
+        self.assertTrue((self.arc / "nodigits.zip").is_file())
+        self.assertTrue((self.arc / "whatever.zip").is_file())
+        self.assertEqual(self.deleted, [])
+
+
 class TestPullProjectsMultiSelect(unittest.TestCase):
     """多选入参归一化：用不存在的项目名走 NOT FOUND 路径，不触碰真实仓库"""
 

@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from lib import (RESULT_PATH, UPGRADE_TARGETS, VERSION_PROJECTS, FileLock,
+from lib import (ARCHIVE_DIRS, RESULT_PATH, UPGRADE_TARGETS, VERSION_PROJECTS, FileLock,
                  _read_text_raw, file_version, normalize_version)
 
 HELP = """\
@@ -37,9 +37,12 @@ What it does (per project, independent):
   2. 进程检查：目标 exe 正在运行（含文件被锁定）则打印提示并跳过该项，不等待、不杀进程
   3. 替换：直接覆盖，不备份（zip 解压后逐文件覆盖）
   4. 升级后校验：用与 get_local.py 相同方式读取本地版本，与 tag 比对
+  5. 归档（可选）：配置了 machine.toml 的 archive_dirs.<项目> 时，把安装包移到该目录，
+     并把该目录下同命名规则的旧包移入回收站；未配置则完全跳过
 
 Rules:
   - 只覆盖、不清空目标目录；dbx 的 data/ 命中保留清单时跳过；直接替换不备份
+  - archive_dirs 未配置（家里电脑）时不做归档，行为与本功能加入前完全一致
   - 走 UPDATE_CMDS 的项目自动跳过（命令更新，不做文件替换；清单见 lib.py UPDATE_CMDS）
   - 与 auto_upgrade.py 共用 cvw_soft_upgrade.lock 互斥锁
   - 退出码：0 = 无失败（含全部跳过）；1 = 任一项失败
@@ -65,8 +68,10 @@ def _file_locked(path: Path) -> bool:
 
 def _process_running(name: str) -> bool:
     try:
+        # tasklist 提示按本机代码页（中文机为 CP936）写到 stdout，与 text=True 的解码器
+        # 不一定一致；此处只匹配 ASCII 映像名，容错解码以免读线程异常吞掉整段输出
         p = subprocess.run(["tasklist", "/NH", "/FO", "CSV", "/FI", f"IMAGENAME eq {name}.exe"],
-                           capture_output=True, text=True, timeout=15)
+                           capture_output=True, text=True, errors="replace", timeout=15)
         for line in (p.stdout or "").splitlines():
             if line.strip().lower().startswith(f'"{name}.exe"'):
                 return True
@@ -205,9 +210,93 @@ def invoke_upgrade_one(item: dict, whatif: bool) -> str:
         print(f"  成功（本地版本 {installed}）")
         if tmp_dir:
             shutil.rmtree(tmp_dir, ignore_errors=True)
+        _archive_installer(item, proj)
         return "OK"
     print(f"  失败：升级后版本 {installed} 与 {tag} 不符")
     return "Failed"
+
+
+FO_DELETE = 0x0003
+FOF_SILENT = 0x0004
+FOF_NOCONFIRMATION = 0x0010
+FOF_ALLOWUNDO = 0x0040
+
+
+class _SHFILEOPSTRUCTW(ctypes.Structure):
+    """SHFileOperationW 输入结构（只声明用到的字段）。"""
+    _fields_ = [("hwnd", ctypes.c_void_p),
+                ("wFunc", ctypes.c_uint),
+                ("pFrom", ctypes.c_wchar_p),
+                ("pTo", ctypes.c_wchar_p),
+                ("fFlags", ctypes.c_uint16),
+                ("fAnyOperationsAborted", ctypes.c_int),
+                ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", ctypes.c_wchar_p)]
+
+
+def _recycle_delete(paths) -> tuple:
+    """把文件移入 Windows 回收站（SHFileOperationW + FOF_ALLOWUNDO，仅标准库 ctypes）。
+    返回 (已删除, [(未删路径, 原因)])；以"文件是否已不在"判定结果，不轻信返回码。"""
+    paths = [Path(p) for p in paths if Path(p).is_file()]
+    if not paths:
+        return [], []
+    if sys.platform != "win32":
+        return [], [(p, "非 Windows 平台，跳过回收站删除") for p in paths]
+    # pFrom 必须是双 \0 结尾的宽字符串；多个文件可放进同一次调用
+    op = _SHFILEOPSTRUCTW()
+    op.hwnd = None
+    op.wFunc = FO_DELETE
+    op.pFrom = "".join(str(p) + "\0" for p in paths) + "\0"
+    op.pTo = None
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT
+    res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    deleted = [p for p in paths if not p.exists()]
+    failed = [(p, f"SHFileOperationW 返回 {res}") for p in paths if p.exists()]
+    return deleted, failed
+
+
+def _archive_pattern(name: str) -> str:
+    """由安装包名派生"同产品同格式"匹配式：把首个点分版本号替换为 *。
+    DBX_0.6.37_x64-portable.zip → DBX_*_x64-portable.zip（x64 不带点，不会被误替换）。
+    无点分版本号返回空串——此时不清理，避免误删归档目录里的其他文件。"""
+    m = re.search(r"\d+(?:\.\d+)+", name)
+    if not m:
+        return ""
+    return f"{name[:m.start()]}*{name[m.end():]}"
+
+
+def _archive_installer(item: dict, proj: str) -> None:
+    """下载型项目升级成功后归档安装包：移到本机配置 archive_dirs.<项目>，
+    并把该目录下同命名规则的旧包移入回收站（本次文件按名排除，不会被删）。
+    未配置 archive_dirs 时直接返回——该键只在本机 machine.toml（不入库）中，
+    家里电脑因此与本功能完全隔离。"""
+    raw = (ARCHIVE_DIRS.get(proj) or "").strip()
+    if not raw:
+        return
+    src = Path(item["file"])
+    if not src.is_file():
+        print(f"  WARNING: 安装包不存在，跳过归档 {src}")
+        return
+    dest_dir = Path(raw)
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        shutil.move(str(src), str(dest))
+    except Exception as e:
+        print(f"  WARNING: 归档失败 {src} -> {dest_dir}: {e}")
+        return
+    print(f"  归档: {dest}")
+    pattern = _archive_pattern(src.name)
+    if not pattern:
+        return
+    stale = [p for p in sorted(dest_dir.glob(pattern)) if p.is_file() and p.name != src.name]
+    if not stale:
+        return
+    deleted, failed = _recycle_delete(stale)
+    for p in deleted:
+        print(f"  旧包已移入回收站: {p.name}")
+    for p, why in failed:
+        print(f"  WARNING: 旧包删除失败 {p.name}: {why}")
 
 
 def _update_cmds():
