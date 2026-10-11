@@ -40,3 +40,6 @@ __pycache__/
 # 本机配置：机器专有值（安装目录 / 下载目录 / Git Bash 路径），每台电脑各存一份
 # 模板与字段说明见 config/machine.example.toml
 config/machine.toml
+
+# 快照同步时间戳（sync_real_api_pricing.py 运行时产物，本机各自维护）
+.real_api_pricing_last_sync
