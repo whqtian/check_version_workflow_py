@@ -163,23 +163,6 @@ def main(argv) -> int:
             print()
             print("[Auto Upgrade] Running auto_upgrade.py...")
             _invoke("auto_upgrade.py", project_name)
-        # real-api-pricing 内容快照：距上次成功同步 ≥7 天自动刷一次（静默，失败不阻塞流程）；
-        # 手动运行 sync_real_api_pricing.py 无时间限制，随时可刷
-        try:
-            import sync_real_api_pricing
-            stamp = sync_real_api_pricing.STAMP_PATH
-            due = True
-            if stamp.exists():
-                age_days = (datetime.now() - datetime.fromtimestamp(
-                    float(stamp.read_text(encoding="utf-8").strip() or 0))).total_seconds() / 86400
-                due = age_days >= 7
-                print(f"[Sync real-api-pricing] 上次成功同步: {datetime.fromtimestamp(float(stamp.read_text(encoding='utf-8').strip())):%Y-%m-%d %H:%M}（{age_days:.1f} 天前）"
-                      + ("" if due else "，未满 7 天跳过"))
-            if due:
-                print("[Sync real-api-pricing] ≥7 天，自动同步内容快照...")
-                sync_real_api_pricing.main()
-        except Exception as e:  # noqa: BLE001 - 快照同步失败不阻塞版本流程
-            print(f"[Sync real-api-pricing] 同步失败（不影响版本检查）: {e}")
         if confirm("是否运行 pull_projects.py all (Y/N, 缺省N, 10秒超时)?", auto_yes):
             print()
             print("[Pull all] Updating all git repos under the working directory...")

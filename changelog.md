@@ -1,21 +1,13 @@
 # Changelog
 
-## 2026-10-11 — v1.5.3：快照自动同步阈值 3 天 → 7 天
+## 2026-10-11 — v1.5.4：撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆
 
-- 用户认为 3 天太短；real-api-pricing 快照自动同步阈值改为 ≥7 天（run_standard.py 门控与提示文案、sync_real_api_pricing.py 帮助/日志注释、README 同步）
-- dbx、opencode 曾评估同样转 zip 快照，用户否决——两仓库保持 git 克隆不变（本轮已回滚试探产物：`sync_repo_snapshots.py` 批量脚本移入回收站、D:\Downloads 试探 zip 已删）
-- VERSION 1.5.2 → 1.5.3
+- **用户决策**：放弃 zip 解压快照方案，real-api-pricing 恢复为 `git clone --depth 1` 浅层克隆；全部 12 个 GitHub 仓库统一用 pull（浅层 fetch + reset）更新
+- **执行**：zip 快照目录移入回收站 → 全新浅层克隆（.git 38MB，HEAD 5262576 与快照一致）；`sync_real_api_pricing.py` 移入回收站；`.real_api_pricing_last_sync` 删除；`run_standard.py` 移除快照同步钩子；`.gitignore` 移除 stamp 条目
+- **背景**：v1.5.1–v1.5.3 的快照方案及其产物（含两个本地提交 dc1debd/a624ca2）全部回退；12 仓库已在今日完成"改名 + 全新浅层克隆 + --no-tags"转换（详见会话记录），后续 pull 更新均走 `pull_projects.py`
+- VERSION 1.5.3 → 1.5.4
 
-## 2026-10-11 — v1.5.2：real-api-pricing 快照接入 run_standard（≥3 天自动同步）
-
-- **需求**（用户确认）：手动跑 `sync_real_api_pricing.py` 无频率限制（取消"每周一次"硬约束）；`run_standard.py` 结尾检查记录文件，超 3 天自动同步一次
-- **时间戳记录文件**：`check_version_workflow_py\.real_api_pricing_last_sync`（epoch 秒，`sync_real_api_pricing.py` 成功后写入；失败不写——断网注入实测确认）
-- **run_standard.py**：pull 询问前插入同步钩子——读时间戳算天数，≥3 天调 `sync_real_api_pricing.main()`（经 `tempfile` 解压的既有安全链路），未满打印上次同步时间并跳过；异常 catch 住打印警告，**不阻塞**版本检查主流程；单项目模式（`run_standard.py <name>`）不触发（`if not pull` 分支本就只在全量模式走结尾询问）
-- **sync_real_api_pricing.py**：新增 `STAMP_PATH`；成功后写时间戳；帮助文本同步
-- **修复**：`recycle_path` 对齐 `upgrade.py` 的 `_SHFILEOPSTRUCTW` 结构体（此前 `c_int` 数组手搓布局在 64 位进程截断 `pFrom` 指针，SHFileOperationW 返 87）；补 `FOF_SILENT`；结果以「路径已不在」判定，不轻信返回码
-- **验证**：全新 stamp 手动跑→写入成功；run_standard 0.0 天→打印跳过；stamp 回拨 4 天→自动触发同步并刷新 stamp；注入断网→重试 3 次后 RuntimeError 且 stamp 未写；43 项 unittest 全绿；全流程后快照 462 文件完好
-
-## 2026-10-11 — v1.5.1：real-api-pricing 改 zip 快照同步（附独立脚本）
+## 2026-10-11 — v1.5.1：（已撤销）real-api-pricing 改 zip 快照同步——方案详见 v1.5.4 回退条目
 
 ## 2026-10-09 — v1.5.0：升级后归档安装包并清理旧包；进程检测容错解码
 
