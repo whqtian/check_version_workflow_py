@@ -16,6 +16,50 @@ from pathlib import Path
 from lib import PULL_ALL_EXCLUDE, PULL_PROJECTS, SCRIPT_DIR, WORK_DIR
 
 FETCH_TIMEOUT = 60  # 秒，fetch 单步超时（PS 版为 Start-Job 整体 60s，此处两步各 60s 近似）
+TAG_GLOB = "v2.*"   # detached 仓库的 tag 跟随范围（当前仅为 opencode-2；后续钉其他线时改配置）
+
+
+def _vkey(tag: str):
+    """'v2.0.10' -> (2, 0, 10)；非标准三段版本返回 None（不参与比较）。"""
+    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)$", tag)
+    return tuple(map(int, m.groups())) if m else None
+
+
+def _follow_latest_tag(name: str, path: Path, results: dict) -> None:
+    """detached HEAD（钉 tag 的冻结参考仓）自动跟随上游最新 tag。
+    流程：fetch 范围内全部 tag -> 本地 semver 排序取最大 -> 大于当前才 checkout --detach。"""
+    code, out = _git(path, "describe", "--tags", "--exact-match", "HEAD")
+    current = out.splitlines()[0].strip() if code == 0 and out.splitlines() else ""
+    if not current or _vkey(current) is None:
+        results[name] = "SKIP: detached HEAD (not on a version tag)"
+        print("  SKIP (detached HEAD, no version tag)")
+        return
+    code, out = _git(path, "fetch", "--depth", "1", "--prune-tags", "--prune", "origin",
+                     f"+refs/tags/{TAG_GLOB}:refs/tags/{TAG_GLOB}", timeout=FETCH_TIMEOUT)
+    if code != 0:
+        results[name] = f"FAILED: tag fetch exit {code} - {' '.join(out.split())}"
+        print(f"  FAILED (tag fetch, exit {code})")
+        return
+    code, out = _git(path, "tag", "--list", TAG_GLOB)
+    if code != 0:
+        raise RuntimeError(" ".join(out.split()))
+    tags = [t.strip() for t in out.splitlines() if _vkey(t.strip())]
+    if not tags:
+        results[name] = f"SKIP: no tags matching {TAG_GLOB}"
+        print("  SKIP (no upstream tags)")
+        return
+    latest = max(tags, key=_vkey)
+    if _vkey(latest) <= _vkey(current):
+        results[name] = f"OK (tag {current}, up to date)"
+        print(f"  OK (tag {current} already latest)")
+        return
+    code, out = _git(path, "checkout", "--detach", latest, timeout=FETCH_TIMEOUT)
+    if code != 0:
+        results[name] = f"FAILED: checkout {latest} exit {code} - {' '.join(out.split())}"
+        print(f"  FAILED (checkout {latest})")
+        return
+    results[name] = f"OK (tag {current} -> {latest})"
+    print(f"  OK (tag {current} -> {latest})")
 
 
 def _git(path: Path, *args, timeout=None):
@@ -40,10 +84,8 @@ def pull_one(name: str, path: Path, results: dict) -> None:
             raise RuntimeError(" ".join(out.split()))
         branch = out.splitlines()[0].strip() if out.splitlines() else ""
         if not branch:
-            # detached HEAD（如钉在 tag 的冻结参考仓）属预期状态，不算失败：
-            # pull 流程按分支 fetch+reset，无法也不应更新钉住的提交
-            results[name] = "SKIP: detached HEAD (frozen at tag)"
-            print("  SKIP (detached HEAD)")
+            # detached HEAD（钉 tag 的冻结参考仓）：自动跟随上游最新版本 tag
+            _follow_latest_tag(name, path, results)
             return
         # P0#2 防护：reset --hard 会丢弃未提交改动与未推送提交，先检查再放行
         # 只看跟踪文件的改动（??/!! 未跟踪行不受 reset 影响）

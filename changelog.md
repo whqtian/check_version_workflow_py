@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-11 — v1.5.5：opencode-2 冻结 tag 参考仓接入 pull 自动跟随最新版本
+
+- **背景**：`opencode-2` 是钉在 tag 的浅层参考克隆（`git clone --depth 1 --no-tags --branch v2.0.26 anomalyco/opencode`，detached HEAD）。上游无 `main`/`release-*` 分支，2.0 发布线只以 `v2.*` tag 存在且与 `dev` 线已分叉（compare：diverged，dev ahead 1597），"跟随 2.0 版本"的载体只能是 tag；此前 pull 对 detached HEAD 报 FAILED（撤快照后临时提交 9bc5465 曾改为 SKIP）
+- **feature**：`pull_projects.py` 新增 `_follow_latest_tag`——detached HEAD 仓库不再 SKIP/FAILED，自动跟随：`describe --exact-match` 取当前 tag → 浅 fetch 拉取 `v2.*` 范围内全部 tag（`--prune-tags --prune`）→ 本地三段数字 semver 排序取最大 → 大于当前才 `checkout --detach`。已在最新版时输出 `OK (tag vX.Y.Z already latest)`，升级时输出 `OK (tag A -> B)`
+- **边界**：非 tag 的 detached HEAD（罕见）仍 SKIP；`TAG_GLOB = "v2.*"` 覆盖未来 v2.1（数字比较，v2.0.10 > v2.0.9 不会字符串误排）；fetch/checkout 失败按 FAILED 上报不阻塞其他仓库
+- **验证**： unittest 全绿；opencode-2 实测"已是最新"路径 OK；本地伪造 v2.0.25 后重跑，自动 `v2.0.25 -> v2.0.26` 并恢复干净工作区
+- VERSION 1.5.4 → 1.5.5
+
 ## 2026-10-11 — v1.5.4：撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆
 
 - **用户决策**：放弃 zip 解压快照方案，real-api-pricing 恢复为 `git clone --depth 1` 浅层克隆；全部 12 个 GitHub 仓库统一用 pull（浅层 fetch + reset）更新
