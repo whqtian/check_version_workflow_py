@@ -40,7 +40,11 @@ def pull_one(name: str, path: Path, results: dict) -> None:
             raise RuntimeError(" ".join(out.split()))
         branch = out.splitlines()[0].strip() if out.splitlines() else ""
         if not branch:
-            raise RuntimeError("Cannot update detached HEAD repository")
+            # detached HEAD（如钉在 tag 的冻结参考仓）属预期状态，不算失败：
+            # pull 流程按分支 fetch+reset，无法也不应更新钉住的提交
+            results[name] = "SKIP: detached HEAD (frozen at tag)"
+            print("  SKIP (detached HEAD)")
+            return
         # P0#2 防护：reset --hard 会丢弃未提交改动与未推送提交，先检查再放行
         # 只看跟踪文件的改动（??/!! 未跟踪行不受 reset 影响）
         code, out = _git(path, "status", "--porcelain=v1", "--untracked-files=normal")
