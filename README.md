@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.5.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档）
+> **当前版本**：1.5.3（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.1 起新增 `sync_real_api_pricing.py`，real-api-pricing 改 zip 快照、退出 git 体系；v1.5.2 起 run_standard 结尾按时间戳自动同步快照；v1.5.3 起自动同步阈值定为 ≥7 天）
 
 ## 概述
 
@@ -43,6 +43,7 @@
 ├── upgrade.py             # 下载文件升级替换（dbx）
 ├── check_repos.py         # 辅助：列出 <工作目录> 下 git 仓库及 remote
 ├── check_shallow.py       # 辅助：列出各仓库 shallow 深度
+├── sync_real_api_pricing.py # real-api-pricing 内容快照同步（zip 覆盖，非 git；run_standard ≥7 天自动刷，手动不限）
 ├── lib.py                 # 共享配置 + 工具函数
 ├── tests\                 # unittest 单元测试
 ├── docs\                  # 迁移报告等文档
