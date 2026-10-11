@@ -23,6 +23,13 @@
 # pull all 时额外排除的目录名列表（两套工作流仓库自身始终自动排除）
 pull_all_exclude = []
 
+# 工作目录之外的 git 仓库（绝对路径，键=仓库名），同样参与 pull all 与 tag 跟随。
+# 典型场景：opencode-2 冻结参考仓在两台机器上的目录不同——家里 D:\code\opencode-2
+# 在工作目录内自动发现；办公机在 E:\code\opencode2，在此登记即可纳入 pull。
+# 某台机器没有克隆该仓库时，pull 显示 NOT FOUND，不影响其他仓库更新。
+# [extra_repos]
+# opencode2 = 'E:\code\opencode2'
+
 # 各项目安装目录（get_local.py 读取版本、upgrade.py 替换文件的目标）
 # 键名必须与 lib.py 的 UPGRADE_META 一致（当前仅 dbx 为下载替换型项目）；
 # PATH 命令型项目（opencode/pi/oh-my-pi/MiMo-Code/codex）无需在此登记

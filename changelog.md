@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-11 — v1.5.6：外部仓库登记（[extra_repos]），两台机器目录差异可配置
+
+- **需求**（用户）：办公电脑的 opencode-2 参考仓在 `E:\code\opencode2`（无连字符、E 盘），不在工作目录内，pull all 发现不了；目录位置需可配置
+- **feature**：`machine.toml` 新增 `[extra_repos]`（键=仓库名，值=绝对路径）——`lib.py` 解析为 `EXTRA_REPOS`；`pull_projects.py` 的 `all` 模式把外部仓库追加到工作目录仓库之后（同名时以工作目录内为准，不重复拉取；同样受 `pull_all_exclude` 与自身排除约束）；显式点名（`python pull_projects.py opencode2`）也认登记的绝对路径
+- **行为**：路径不存在（如家里机没有 E 盘目录）按既有 `NOT FOUND` 上报，不影响其他仓库；detached HEAD 外部仓库同样走 v1.5.5 的 tag 自动跟随（冒充外部路径实测 `OK (tag v2.0.26, up to date)`）
+- **配置**：本机 `machine.toml` 加注释示例（家里机 opencode-2 在工作目录内自动发现，无需登记）；`machine.example.toml` 补说明；`config/` 为本机文件不入库，模板同步入库
+- **测试**：新增 4 项 `TestExtraRepos`（解析、all 并入、点名解析、同名遮蔽）；修复测试 stub `pull_one` 泄漏污染后续用例；47 项全绿
+- VERSION 1.5.5 → 1.5.6
+
 ## 2026-10-11 — v1.5.5：opencode-2 冻结 tag 参考仓接入 pull 自动跟随最新版本
 
 - **背景**：`opencode-2` 是钉在 tag 的浅层参考克隆（`git clone --depth 1 --no-tags --branch v2.0.26 anomalyco/opencode`，detached HEAD）。上游无 `main`/`release-*` 分支，2.0 发布线只以 `v2.*` tag 存在且与 `dev` 线已分叉（compare：diverged，dev ahead 1597），"跟随 2.0 版本"的载体只能是 tag；此前 pull 对 detached HEAD 报 FAILED（撤快照后临时提交 9bc5465 曾改为 SKIP）

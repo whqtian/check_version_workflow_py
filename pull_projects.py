@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from lib import PULL_ALL_EXCLUDE, PULL_PROJECTS, SCRIPT_DIR, WORK_DIR
+from lib import EXTRA_REPOS, PULL_ALL_EXCLUDE, PULL_PROJECTS, SCRIPT_DIR, WORK_DIR
 
 FETCH_TIMEOUT = 60  # 秒，fetch 单步超时（PS 版为 Start-Job 整体 60s，此处两步各 60s 近似）
 TAG_GLOB = "v2.*"   # detached 仓库的 tag 跟随范围（当前仅为 opencode-2；后续钉其他线时改配置）
@@ -138,17 +138,27 @@ def main(projects: str | list[str] = "") -> dict:
         # 覆盖对方未推送的改动（PS 版 pull_projects.ps1 的排除名单同理包含本仓库）
         self_names = {SCRIPT_DIR.name, "check_version_workflow"}
         candidates = [d for d in repo_root.iterdir() if d.is_dir() and (d / ".git").exists()]
+        # machine.toml [extra_repos] 登记的外部仓库（如办公机 E:\code\opencode2）
+        # 追加到队尾；同目录名已在 WORK_DIR 下时以工作目录内为准，不重复拉取
+        inline_names = {d.name for d in candidates}
+        extra = [(n, p) for n, p in EXTRA_REPOS.items()
+                 if n not in inline_names and n not in self_names and n not in PULL_ALL_EXCLUDE]
         all_dirs = [d for d in candidates if d.name not in self_names and d.name not in PULL_ALL_EXCLUDE]
         excluded = [d for d in candidates if d.name in self_names or d.name in PULL_ALL_EXCLUDE]
         if excluded:
             print("Excluded (self/config): " + ", ".join(d.name for d in excluded))
         for i, d in enumerate(all_dirs):
             pull_one(d.name, d, results)
-            if i < len(all_dirs) - 1:
+            if i < len(all_dirs) - 1 or i < len(extra):
+                time.sleep(0.8)
+        for i, (n, p) in enumerate(extra):
+            pull_one(n, p, results)
+            if i < len(extra) - 1:
                 time.sleep(0.8)
     elif names:
         for i, name in enumerate(names):
-            pull_one(name, repo_root / name, results)
+            # 显式点名时也认 extra_repos 里的绝对路径（如 python pull_projects.py opencode2）
+            pull_one(name, EXTRA_REPOS.get(name) or repo_root / name, results)
             if i < len(names) - 1:
                 time.sleep(0.8)
     else:

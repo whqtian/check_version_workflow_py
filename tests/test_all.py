@@ -577,5 +577,53 @@ class TestPullProjectsMultiSelect(unittest.TestCase):
             self.assertNotIn(name, calls)
 
 
+class TestExtraRepos(unittest.TestCase):
+    """machine.toml [extra_repos] 外部仓库并入 pull all；不存在路径 NOT FOUND 不误报"""
+
+    def test_lib_parses_extra_repos(self):
+        # 本机（家里）未登记 extra_repos -> 空表；字段存在但类型错误也不炸
+        self.assertIsInstance(lib.EXTRA_REPOS, dict)
+
+    def test_all_mode_includes_extra_repo(self):
+        calls = []
+        orig = pull_projects.pull_one
+        pull_projects.pull_one = lambda name, path, results: (
+            calls.append(name), results.update({name: "NOT FOUND"}))
+        fake = lib.EXTRA_REPOS | {"__fake_ext__": Path("Z:/__no_such_dir__")}
+        orig_extra = pull_projects.EXTRA_REPOS
+        pull_projects.EXTRA_REPOS = fake
+        try:
+            data = pull_projects.main("all")
+        finally:
+            pull_projects.pull_one = orig
+            pull_projects.EXTRA_REPOS = orig_extra
+        self.assertIn("__fake_ext__", calls)
+        # 路径不存在的 extra repo -> NOT FOUND（不抛异常、不算 FAILED）
+        self.assertEqual(data["results"]["__fake_ext__"], "NOT FOUND")
+
+    def test_single_name_resolves_extra_path(self):
+        # 显式点名 extra repo 时用登记的绝对路径而非 WORK_DIR/<name>
+        orig_extra = pull_projects.EXTRA_REPOS
+        pull_projects.EXTRA_REPOS = {"__fake_ext__": Path("Z:/__no_such_dir__")}
+        try:
+            data = pull_projects.main("__fake_ext__")
+        finally:
+            pull_projects.EXTRA_REPOS = orig_extra
+        self.assertEqual(data["results"]["__fake_ext__"], "NOT FOUND")
+
+    def test_inline_dir_shadows_extra(self):
+        # WORK_DIR 下已有同名仓库时，extra_repos 同名条目不重复拉取
+        orig_extra = pull_projects.EXTRA_REPOS
+        pull_projects.EXTRA_REPOS = {lib.SCRIPT_DIR.parent.name: Path("Z:/__no_such_dir__")}
+        calls = []
+        orig_pull = pull_projects.pull_one
+        pull_projects.pull_one = lambda name, path, results: (calls.append(name), results.update({name: "OK"}))
+        try:
+            data = pull_projects.main("all")
+        finally:
+            pull_projects.pull_one = orig_pull
+            pull_projects.EXTRA_REPOS = orig_extra
+        self.assertNotEqual(data["results"].get(lib.SCRIPT_DIR.parent.name), "NOT FOUND")
+
 if __name__ == "__main__":
     unittest.main()

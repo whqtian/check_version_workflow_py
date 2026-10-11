@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.5.5（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag）
+> **当前版本**：1.5.6（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag；v1.5.6 起 `machine.toml` 支持 `[extra_repos]` 登记工作目录之外的仓库参与 pull）
 
 ## 概述
 
@@ -64,6 +64,11 @@ git_bash_exe = 'C:\Program Files\Git\bin\bash.exe'   # auto_upgrade 用（有缺
 dbx = 'D:\Soft\DBX\'                   # 键名与 lib.py UPGRADE_META 一致
 
 pull_all_exclude = []                  # pull all 额外排除的目录名
+
+# 工作目录之外的 git 仓库（键=仓库名，值=绝对路径），同样参与 pull all 与 tag 跟随；
+# 路径不存在按 NOT FOUND 上报。典型：办公机的 opencode-2 在 E:\code\opencode2
+# [extra_repos]
+# opencode2 = 'E:\code\opencode2'
 
 # 本机启用的追踪项目（省略 = 全部 6 个；顺序任意）
 # enabled_projects = ['opencode', 'dbx', 'codex']

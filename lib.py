@@ -48,6 +48,11 @@ else:
 DOWNLOAD_DIR = Path(MACHINE.get("download_dir") or Path.home() / "Downloads")
 GIT_BASH_EXE = MACHINE.get("git_bash_exe") or r"C:\Program Files\Git\bin\bash.exe"
 PULL_ALL_EXCLUDE = [x for x in (MACHINE.get("pull_all_exclude") or []) if x]
+# 工作目录之外的 git 仓库（machine.toml 的 [extra_repos]，键=仓库名，值=绝对路径），
+# 参与 pull all 与 tag 跟随；路径不存在时按 NOT FOUND 处理（如某台机器没克隆该仓库）。
+_EXTRA_REPOS = MACHINE.get("extra_repos") or {}
+EXTRA_REPOS = {str(k): Path(v) for k, v in _EXTRA_REPOS.items()
+               if isinstance(v, str) and v.strip()}
 _INSTALL_DIRS = MACHINE.get("install_dirs") or {}
 # 下载型项目升级成功后的安装包归档目录（本机专有，不入库；键名同 install_dirs）。
 # 未配置的项目不归档——家里电脑的 machine.toml 无此键，功能自动关闭。
