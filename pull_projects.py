@@ -7,6 +7,7 @@
 # 工作区有未提交改动或本地领先提交时跳过该仓库（SKIP），不执行 reset --hard；
 # all 模式始终排除本工作流仓库自身（避免 reset --hard 覆盖本仓改动）。
 
+import os
 import re
 import subprocess
 import sys
@@ -73,6 +74,15 @@ def pull_one(name: str, path: Path, results: dict) -> None:
         results[name] = "NOT FOUND"
         print(f"=== {name} === NOT FOUND")
         return
+    # P1 防护：git -C <path> 会向上查找 .git，点名非仓库目录（zip 解压目录、
+    # 仓库内普通子目录）会静默落到父仓库上 fetch / reset --hard。要求 path 自身
+    # 就是仓库根（--show-toplevel 兼容 gitfile 形式的派生工作树）
+    code, out = _git(path, "rev-parse", "--show-toplevel")
+    toplevel = out.splitlines()[0].strip() if code == 0 and out.splitlines() else ""
+    if not toplevel or os.path.normcase(str(Path(toplevel).resolve())) != os.path.normcase(str(path.resolve())):
+        results[name] = "SKIP: not a git repository root"
+        print(f"=== {name} === SKIP (not a git repository root)")
+        return
     print(f"=== {name} ===")
     try:
         lock_file = path / ".git" / "shallow.lock"
@@ -125,6 +135,15 @@ def pull_one(name: str, path: Path, results: dict) -> None:
         print("  FAILED")
 
 
+def summarize(results: dict) -> tuple[int, int, int]:
+    """汇总计数 (ok, skipped, failed)。tag 跟随的成功串是 "OK (tag ...)"，
+    必须与精确 "OK" 同算成功——否则 detached 参考仓（opencode2）的每次成功
+    跟随都会被余数法计成 Failed。"""
+    ok = sum(1 for v in results.values() if v == "OK" or v.startswith("OK ("))
+    skipped = sum(1 for v in results.values() if v.startswith("SKIP"))
+    return ok, skipped, len(results) - ok - skipped
+
+
 def main(projects: str | list[str] = "") -> dict:
     results = {}
     repo_root = WORK_DIR
@@ -170,9 +189,7 @@ def main(projects: str | list[str] = "") -> dict:
     # Summary（PS 版 __JSON__ 行的机器协议在 py 版由 run_standard 直接消费返回值替代，
     # 独立运行时给人读的汇总）
     if results:
-        ok = sum(1 for v in results.values() if v == "OK")
-        skipped = sum(1 for v in results.values() if v.startswith("SKIP"))
-        failed = len(results) - ok - skipped
+        ok, skipped, failed = summarize(results)
         print()
         print("========== Summary ==========")
         print(f"OK: {ok}")

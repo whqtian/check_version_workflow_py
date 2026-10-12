@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import lib  # noqa: E402
 import auto_upgrade  # noqa: E402
 import pull_projects  # noqa: E402
+import run_standard  # noqa: E402
 import upgrade  # noqa: E402
 from lib import compare_versions, normalize_version, read_existing_history, write_history  # noqa: E402
 
@@ -624,6 +625,116 @@ class TestExtraRepos(unittest.TestCase):
             pull_projects.pull_one = orig_pull
             pull_projects.EXTRA_REPOS = orig_extra
         self.assertNotEqual(data["results"].get(lib.SCRIPT_DIR.parent.name), "NOT FOUND")
+
+
+class TestUpdatePrompts(unittest.TestCase):
+    """更新阶段最多两次询问；下载选择同时驱动中间两步（下载后自动升级 + 命令更新）"""
+
+    def setUp(self):
+        self.orig_confirm = run_standard.confirm
+        self.orig_invoke = run_standard._invoke
+        self.orig_pull_main = pull_projects.main
+        self.prompts = []
+        self.calls = []
+        run_standard._invoke = lambda script, *args, **kw: self.calls.append(
+            (script, bool(kw.get("auto_yes"))))
+        pull_projects.main = lambda arg="": self.calls.append(("pull_projects.main", arg))
+
+    def tearDown(self):
+        run_standard.confirm = self.orig_confirm
+        run_standard._invoke = self.orig_invoke
+        pull_projects.main = self.orig_pull_main
+
+    def _answer(self, *answers):
+        it = iter(answers)
+
+        def fake_confirm(prompt, auto_yes=False, timeout=10.0):
+            self.prompts.append(prompt)
+            try:
+                return next(it)
+            except StopIteration:
+                raise AssertionError(f"unexpected extra prompt: {prompt}")
+
+        run_standard.confirm = fake_confirm
+
+    def _run(self, download, command, *answers):
+        self._answer(*answers)
+        with redirect_stdout(io.StringIO()):
+            run_standard.run_update_prompts(
+                {"download_projects": download, "command_projects": command}, "", False)
+
+    def test_download_yes_drives_middle_steps(self):
+        # 有下载项 + 命令更新项：只问「下载」「pull」两次；下载 Y → 下载/升级/命令更新全跑
+        self._run(["dbx"], ["opencode"], True, True)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertIn("auto_download", self.prompts[0])
+        self.assertIn("pull_projects", self.prompts[1])
+        self.assertEqual(self.calls, [("auto_download.py", True),
+                                      ("auto_upgrade.py", False),
+                                      ("pull_projects.main", "all")])
+
+    def test_download_no_skips_middle_steps(self):
+        # 下载 N → 中间两步一并跳过，但 pull 仍单独询问（共两次）
+        self._run(["dbx"], ["opencode"], False, True)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(self.calls, [("pull_projects.main", "all")])
+
+    def test_command_only_asks_command_question(self):
+        # 无下载项、有命令更新项：同一位置改问「命令更新」，仍是两次询问
+        self._run([], ["opencode"], True, False)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertIn("auto_upgrade", self.prompts[0])
+        self.assertEqual(self.calls, [("auto_upgrade.py", False)])
+
+    def test_nothing_to_update_asks_pull_only(self):
+        # 无可更新项：只剩 pull 一次询问，不触发任何更新脚本
+        self._run([], [], False)
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual(self.calls, [])
+
+
+class TestPullSummary(unittest.TestCase):
+    """汇总计数：tag 跟随的 "OK (tag ...)" 与精确 "OK" 同算成功（v1.5.8 修复）"""
+
+    def test_tag_follow_counts_as_ok(self):
+        ok, skipped, failed = pull_projects.summarize({
+            "opencode": "OK",
+            "opencode2": "OK (tag v2.0.27 already latest)",
+            "opencode3": "OK (tag v2.0.26 -> v2.0.27)",
+            "dirty": "SKIP: dirty worktree (1 file(s):  M x.txt)",
+            "bad": "FAILED: fetch exit 128 - boom",
+        })
+        self.assertEqual((ok, skipped, failed), (3, 1, 1))
+
+    def test_not_found_is_failed(self):
+        ok, skipped, failed = pull_projects.summarize({"missing": "NOT FOUND"})
+        self.assertEqual((ok, skipped, failed), (0, 0, 1))
+
+
+class TestPullEntryGuard(unittest.TestCase):
+    """入口校验（v1.5.9）：点名非 git 仓库目录必须 SKIP，绝不落到父仓库上 fetch/reset"""
+
+    def _guard(self, d: Path) -> str:
+        results = {}
+        with redirect_stdout(io.StringIO()):
+            pull_projects.pull_one("notrepo", d, results)
+        return results["notrepo"]
+
+    def test_subdir_of_repo_is_skipped(self):
+        # 仓库内的普通子目录：git -C 会向上找到父仓库根 → 必须拒绝（否则 reset --hard 打在父仓库）
+        d = Path(tempfile.mkdtemp(prefix="cvw_notrepo_", dir=str(lib.WORK_DIR)))
+        try:
+            self.assertEqual(self._guard(d), "SKIP: not a git repository root")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_outside_repo_is_skipped(self):
+        d = Path(tempfile.mkdtemp(prefix="cvw_notrepo_"))
+        try:
+            self.assertEqual(self._guard(d), "SKIP: not a git repository root")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-10-12 — v1.5.9：pull 入口校验——点名非 git 仓库目录不再落到父仓库
+
+- **需求**（用户）：修 P1（入口校验）
+- **bug**：`pull_projects.pull_one` 只检查 `path.exists()`，不校验 path 是否为 git 仓库根。所有操作走 `git -C <path>`，git 会向上查找 `.git`——点名 zip 解压目录或仓库内普通子目录时会静默操作**父仓库**。实测（opencode2 当时为解压目录）：`git -C E:/code/opencode2 rev-parse --show-toplevel` = `E:/code`，`pull_projects.py opencode2` 报的 `SKIP (dirty worktree)` 检查的其实是 E:/code 根的文件（AGENTS.md/README.md/projects_inventory.md）。若父仓库干净且无未推送提交，随后的 `fetch --depth 1 origin <branch>` + `reset --hard origin/<branch>` 会打在父仓库上，可丢弃其全部未提交改动。触发路径：显式点名非仓库目录、`[extra_repos]` 登记此类路径（`all` 模式要求目录内有 `.git`，不受影响）
+- **fix**：`pull_one` 在 `exists()` 之后加仓库根校验——`git rev-parse --show-toplevel` 失败或结果 ≠ path 自身（`resolve()` + `normcase` 比较）即 `SKIP: not a git repository root` 并返回。用 `--show-toplevel` 而非直接判断 `.git` 存在，兼容 gitfile 形式的派生工作树
+- **测试**：新增 `TestPullEntryGuard` 2 例（仓库内子目录 → SKIP；仓库外普通目录 → SKIP）；55 项全绿（1 skip）
+- **验证**：`E:/code/_p1smoke`（父仓库内子目录）实测 `SKIP (not a git repository root)`（修复前会落到 E:/code 上做脏检查）；`pull all` 实测 `OK: 13 / Skipped: 0 / Failed: 0`，真仓库行为不变
+- VERSION 1.5.8 → 1.5.9
+
+## 2026-10-12 — v1.5.8：修正 pull 汇总把 tag 跟随成功计成 Failed
+
+- **需求**（用户）：`pull all` 汇总出现 `Failed: 1`，但 13 个仓库全部 `OK`——确认是不是 opencode2 的问题
+- **bug**：`pull_projects.py` 汇总用 `ok = sum(... if v == "OK")` 只认精确 `"OK"`，而 v1.5.5 起的 tag 跟随成功串是 `"OK (tag vX.Y.Z already latest)"` / `"OK (tag A -> B)"`——既不等于 `"OK"` 又不以 `"SKIP"` 开头，被余数法 `failed = len(results) - ok - skipped` 计成失败。纯计数缺陷，仓库状态与实际行为均正常（`run_standard` 报告只回显 `PULL_PROJECTS`，opencode2 不在其中，故报告未被污染）
+- **fix**：抽出 `summarize(results) -> (ok, skipped, failed)`，成功判定放宽为 `v == "OK" or v.startswith("OK (")`；`main()` 改为调用该函数
+- **测试**：新增 `TestPullSummary` 2 例（混合 `"OK"` / `"OK (tag ...)"` / `SKIP` / `FAILED` → (3,1,1)；`NOT FOUND` → (0,0,1)）；53 项全绿（1 skip）
+- **验证**：`python pull_projects.py opencode2` 实测由 `OK: 0 / Failed: 1` 变为 `OK: 1 / Failed: 0`；`pull all` 实测 `OK: 13 / Failed: 0`
+- VERSION 1.5.7 → 1.5.8
+
+## 2026-10-12 — v1.5.7：结尾询问精简为两次（更新 + pull），中间步骤跟随下载选择
+
+- **需求**（用户）：结尾询问太多，只要「下载选择」和「pull 选择」两次；中间两步跟随下载的选择——下载 Y 则下载后升级安装包、命令更新一并执行，下载 N 则两者一并跳过
+- **feature**：`run_standard.py` 抽出 `run_update_prompts(result, project_name, auto_yes)`——① 更新询问：有下载项时问 auto_download（其答案同时驱动中间两步：`-y` 透传给 auto_download.py，内部 upgrade.py 询问不再单独问；Y 且有命令更新项时继续跑 auto_upgrade.py）；没有下载项但有命令更新项时同一位置改问 auto_upgrade；② pull all 询问。`main()` 结尾改为调用该函数
+- **行为**：有下载项 → 两次询问（下载 + pull）；无下载项有命令项 → 两次询问（命令更新 + pull）；无可更新项 → 一次（pull）。`-pull` 模式跳过全部询问、`-y` 全自动、非交互默认 N 的语义均不变
+- **文档**：`run_standard.py -h` 的 End 段改写为「At most two Y/N questions」；README 快速开始注释与版本行同步
+- **测试**：新增 `TestUpdatePrompts` 4 例（下载 Y 恰好两次询问且驱动中间两步、下载 N 中间全跳过、无下载项改问命令更新、无可更新项仅 pull）；51 项全绿（1 skip）
+- **验证**：驱动脚本真实跑 `run_standard.main()`（仅桩交互层、报告写临时副本，不动真实报告）→ 恰好 2 次询问（命令更新 + pull；本机 dbx 已最新故无下载询问）、调用序列 `auto_upgrade.py` → `pull_projects.main("all")`、exit 0
+- PS 版自 v0.13.0 起冻结为参考实现（本机已移除该目录，仅留 py 版），不回移植
+- VERSION 1.5.6 → 1.5.7
+
 ## 2026-10-11 — v1.5.6：外部仓库登记（[extra_repos]），两台机器目录差异可配置
 
 - **需求**（用户）：办公电脑的 opencode-2 参考仓在 `E:\code\opencode2`（无连字符、E 盘），不在工作目录内，pull all 发现不了；目录位置需可配置
@@ -114,4 +143,4 @@
 
 ## 附：PowerShell 版历史
 
-PowerShell 版（`..\check_version_workflow`）变更记录见其 changelog.md（v0.1.0 → v0.13.0），该目录自 2026-10-02 起冻结为参考实现，不再演进。
+PowerShell 版（原 `..\check_version_workflow`）变更记录见其 changelog.md（v0.1.0 → v0.13.0），该目录自 2026-10-02 起冻结为参考实现，不再演进；本机已移除该目录，仅保留本 py 版。

@@ -34,12 +34,14 @@ What it does:
   Step 4: Compare versions and generate report
   Step 5: Write report to project_version.md
   Step 6: Trim history to last 3 batches
-  End:   Ask to run auto_download.py (only when download-type projects, i.e.
-         dbx, have installable updates), then auto_upgrade.py (only when
-         command-update projects are behind; locally-ahead projects don't
-         count), then pull_projects.py all
-         (Y/N, 10s timeout, default N; -y auto-confirms all;
-         skipped with -pull; non-interactive input defaults to N)
+  End:   At most two Y/N questions (10s timeout, default N; -y auto-confirms
+        all; skipped with -pull; non-interactive input defaults to N):
+        1) updates -- auto_download.py when download-type projects (dbx) have
+           installable updates, else auto_upgrade.py when command-update
+           projects are behind (locally-ahead projects don't count). The
+           answer drives the middle steps too: with Y the downloaded
+           packages are upgraded and command-update projects are refreshed
+        2) pull_projects.py all
 
 Output: project_version.md (in parent directory)
 """
@@ -56,6 +58,35 @@ def _invoke(script: str, *args, auto_yes: bool = False):
     if proc.returncode != 0:
         print(f"WARN: {script} 异常结束 (exit={proc.returncode})")
     return proc.returncode
+
+
+def run_update_prompts(result: dict, project_name: str, auto_yes: bool) -> None:
+    """更新阶段询问（用户要求：最多两次选择）。
+    ① 更新询问：有下载项时问「下载」，答案同时驱动中间两步——下载后升级安装包
+       （-y 透传给 auto_download.py，其内部 upgrade.py 询问不再单独问）、命令更新项目刷新；
+       没有下载项但有命令更新项时，同一位置改问「命令更新」；
+    ② pull all 询问。答案 N 即跳过对应动作；-pull 模式不调用本函数。"""
+    do_update = False
+    if result["download_projects"]:
+        do_update = confirm(
+            "是否执行 auto_download.py 下载更新 (Y/N, 缺省N, 10秒超时)?", auto_yes)
+        if do_update:
+            print()
+            print("[Auto Download] Running auto_download.py...")
+            _invoke("auto_download.py", project_name, auto_yes=True)
+    elif result["command_projects"]:
+        do_update = confirm(
+            "是否执行 auto_upgrade.py 命令更新（CLI 进程运行中的项目自动跳过）(Y/N, 缺省N, 10秒超时)?",
+            auto_yes)
+    if do_update and result["command_projects"]:
+        print()
+        print("[Auto Upgrade] Running auto_upgrade.py...")
+        _invoke("auto_upgrade.py", project_name)
+    if confirm("是否运行 pull_projects.py all (Y/N, 缺省N, 10秒超时)?", auto_yes):
+        print()
+        print("[Pull all] Updating all git repos under the working directory...")
+        import pull_projects
+        pull_projects.main("all")
 
 
 def main(argv) -> int:
@@ -150,24 +181,7 @@ def main(argv) -> int:
         lock.release()
 
     if not pull:
-        # 询问门控按类别分开：下载型（dbx）有可下载项才问 auto_download；
-        # 命令更新型（其余 5 个）有落后项才问 auto_upgrade（本地超前 AHEAD 不算）
-        if result["download_projects"] and confirm(
-                "是否执行 auto_download.py 下载更新 (Y/N, 缺省N, 10秒超时)?", auto_yes):
-            print()
-            print("[Auto Download] Running auto_download.py...")
-            _invoke("auto_download.py", project_name, auto_yes=auto_yes)
-        if result["command_projects"] and confirm(
-                "是否执行 auto_upgrade.py 命令更新（CLI 进程运行中的项目自动跳过）(Y/N, 缺省N, 10秒超时)?",
-                auto_yes):
-            print()
-            print("[Auto Upgrade] Running auto_upgrade.py...")
-            _invoke("auto_upgrade.py", project_name)
-        if confirm("是否运行 pull_projects.py all (Y/N, 缺省N, 10秒超时)?", auto_yes):
-            print()
-            print("[Pull all] Updating all git repos under the working directory...")
-            import pull_projects
-            pull_projects.main("all")
+        run_update_prompts(result, project_name, auto_yes)
     return 0
 
 
