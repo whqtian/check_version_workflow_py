@@ -8,7 +8,7 @@
 
 > **运行环境**：Python ≥ 3.11（仅标准库），工作目录 `D:\code\check_version_workflow_py`。所有脚本以 `python <脚本>.py` 调用，可在仓库根直接运行。
 
-> **版本获取方式**：MiMo-Code、opencode、oh-my-pi、pi、codex 用版本命令（`--version`），dbx 用 FileVersionRaw。
+> **版本获取方式**：MiMo-Code、opencode、oh-my-pi、pi、codex、claudecode 用版本命令（`--version`），dbx 用 FileVersionRaw。
 
 ---
 
@@ -37,8 +37,8 @@
 设计要点：
 - **模块化**：`run_standard.py` 直接 import 子脚本模块调用 `main()`，返回 dict（PS 版的 `__JSON__` stdout 协议已废弃）
 - **互斥锁**：锁文件 `%TEMP%\cvw_version_tracking.lock`（run_standard）与 `%TEMP%\cvw_soft_upgrade.lock`（auto_upgrade / upgrade 共用），O_EXCL 原子创建 + PID 陈旧检测，120s 超时
-- **版本获取**：MiMo-Code/opencode/oh-my-pi/pi/codex 用 `--version`，dbx 用 FileVersionRaw（ctypes 实现）；opencode 的版本号取 git tags（上游 v2 只打 tag 不发 release）
-- **命令更新**：5 个命令型项目落后时按 `$autoUpgrade` 配置的 shell 自动执行更新命令（同名进程数达到 `min_process_count` 阈值才判运行中并跳过，缺省 1；`opencode` 配 2 豁免常年常驻的后台 service，仅 1 个进程不视为用户在用）；配了 `post_cmds` 后置命令的项目（如 pi 的 `pi update --extensions`）在主命令成功后追加执行，任一失败判该项 Failed
+- **版本获取**：MiMo-Code/opencode/oh-my-pi/pi/codex/claudecode 用 `--version`，dbx 用 FileVersionRaw（ctypes 实现）；opencode 的版本号取 git tags（上游 v2 只打 tag 不发 release）
+- **命令更新**：6 个命令型项目落后时按 `$autoUpgrade` 配置的 shell 自动执行更新命令（同名进程数达到 `min_process_count` 阈值才判运行中并跳过，缺省 1；`opencode` 配 2 豁免常年常驻的后台 service，仅 1 个进程不视为用户在用）；配了 `post_cmds` 后置命令的项目（如 pi 的 `pi update --extensions`）在主命令成功后追加执行，任一失败判该项 Failed
 - **下载**：dbx 用标准库流式下载（.part 暂存 + SHA256 + 3 次重试），无 IDM 依赖
 - **安装包归档**：下载型项目升级成功后，`upgrade.py` 把安装包移到本机 `config\machine.toml` 的 `[archive_dirs]` 所配目录，并把该目录下同命名规则（首个点分版本号替换为 `*`，如 `DBX_*_x64-portable.zip`）的旧包移入回收站；未配置 `archive_dirs` 的项目不归档，故该能力只在本机生效
 - **单项目查询**：`get_releases.py opencode`、`run_standard.py opencode` 等支持仅查询单个项目
@@ -53,7 +53,7 @@
 2. **运行标准流程**：`python run_standard.py`（或 `-pull` / `-y` / 单项目名）
 3. **阅读报告**：`D:\code\project_version.md` 的 Update Suggestions 与 Version Comparison
 4. **按需执行更新**：
-   - 命令更新型（opencode/oh-my-pi/pi/MiMo-Code/codex）：`python auto_upgrade.py`（或按提示手动运行 `omp update` 等）
+   - 命令更新型（opencode/oh-my-pi/pi/MiMo-Code/codex/claudecode）：`python auto_upgrade.py`（或按提示手动运行 `omp update` 等）
    - 下载型（dbx）：`python auto_download.py dbx` → `python upgrade.py dbx`
 5. **刷新报告**：更新后再跑一次 `python run_standard.py` 确认全 OK
 

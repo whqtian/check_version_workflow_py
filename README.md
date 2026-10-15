@@ -1,12 +1,12 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.5.9（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag；v1.5.6 起 `machine.toml` 支持 `[extra_repos]` 登记工作目录之外的仓库参与 pull；v1.5.7 起结尾询问精简为两次——「更新」（下载/命令更新）与「pull all」，中间步骤跟随下载的选择；v1.5.8 修正 pull 汇总把 tag 跟随成功计成 `Failed`；v1.5.9 起 pull 入口校验 path 必须为 git 仓库根，点名非仓库目录只 SKIP 不落到父仓库）
+> **当前版本**：1.6.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag；v1.5.6 起 `machine.toml` 支持 `[extra_repos]` 登记工作目录之外的仓库参与 pull；v1.5.7 起结尾询问精简为两次——「更新」（下载/命令更新）与「pull all」，中间步骤跟随下载的选择；v1.5.8 修正 pull 汇总把 tag 跟随成功计成 `Failed`；v1.5.9 起 pull 入口校验 path 必须为 git 仓库根，点名非仓库目录只 SKIP 不落到父仓库；v1.6.0 起新增 Claude Code 追踪（`claude --version` / `claude update`））
 
 ## 概述
 
 自动追踪 `<工作目录>` 目录下各 GitHub 项目的最新发布版本与本地安装状态，对比后将结果写入 `project_version.md`。本工作流不配置定时任务，日常手动运行（需要全自动可用 `-y` 一次跑完）。可通过 `config\machine.toml` 的 `enabled_projects` 按机器只启用部分追踪项目。
 
-### 追踪项目（6 个）
+### 追踪项目（7 个）
 
 | 项目 | GitHub 仓库 | 本地安装形态 | 版本获取方式 | 更新提示 |
 |------|------------|-------------|-------------|---------|
@@ -16,6 +16,7 @@
 | **oh-my-pi** | can1357/oh-my-pi | bun 全局（`omp.exe`） | `omp --version` | `omp update` |
 | **pi** | earendil-works/pi | 官方安装器（`~\.pi\agent\bin`） | `pi --version` | `pi update`（+ 后置自动执行 `pi update --extensions`） |
 | **codex** | openai/codex | npm 全局 | `codex --version` | `codex update` |
+| **claudecode** | anthropics/claude-code | 官方安装器（`~\.local\bin\claude.exe`） | `claude --version` | `claude update` |
 
 ## 与 PowerShell 版的差异
 
@@ -70,11 +71,11 @@ pull_all_exclude = []                  # pull all 额外排除的目录名
 # [extra_repos]
 # opencode2 = 'E:\code\opencode2'
 
-# 本机启用的追踪项目（省略 = 全部 6 个；顺序任意）
+# 本机启用的追踪项目（省略 = 全部 7 个；顺序任意）
 # enabled_projects = ['opencode', 'dbx', 'codex']
 ```
 
-> 未配置 `install_dirs` 的项目本地版本为 `NOT FOUND`（目前仅 dbx 需要）；PATH 命令型项目（opencode/pi/oh-my-pi/MiMo-Code/codex）无需登记。
+> 未配置 `install_dirs` 的项目本地版本为 `NOT FOUND`（目前仅 dbx 需要）；PATH 命令型项目（opencode/pi/oh-my-pi/MiMo-Code/codex/claudecode）无需登记。
 >
 > `enabled_projects` 缺省或空列表 = 全部启用；结果顺序跟随 VERSION_PROJECTS 原序，未知项目名会给出 WARNING 并忽略。被过滤项目的单项目查询（`run_standard.py <名称>`）走合法名校验报 Unknown 属预期行为。
 
@@ -110,7 +111,7 @@ python -m unittest discover -s tests
 
 - **零第三方依赖**：GitHub API 用 `urllib`，配置用 `tomllib`（3.11+），进程检测用 `tasklist`，文件版本用 `ctypes`
 - **报告契约兼容**：与 PS 版共用 `D:\code\project_version.md`，History 批次号跨语言无缝衔接（实测 PS Batch 131 → py Batch 132）；文件读写显式 UTF-8 无 BOM、CRLF 原样（禁用 universal newline）
-- **命令更新自动升级**：`auto_upgrade.py` 按 `$autoUpgrade` 配置执行——omp/opencode/mimo/pi 走 Git Bash `-c`，codex 走 `powershell -NoProfile -Command`（用户实测）；进程运行中跳过（codex 常驻守护进程不检测，名单勿放 bun）
+- **命令更新自动升级**：`auto_upgrade.py` 按 `$autoUpgrade` 配置执行——omp/opencode/mimo/pi/claude 走 Git Bash `-c`，codex 走 `powershell -NoProfile -Command`（用户实测）；进程运行中跳过（codex 常驻守护进程不检测，名单勿放 bun）
 - **互斥**：锁文件（TEMP\cvw_*.lock）+ PID 陈旧检测；run_standard 与 upgrade/auto_upgrade 各一把，后者两脚本共用
 - **单项目查询**：`run_standard.py opencode` 等支持仅查询单个项目，不写报告
 - **历史记录**：`project_version.md` 保留最近 3 批历史，自动递增批次号，超出自动裁剪

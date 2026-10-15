@@ -29,7 +29,7 @@ REAL_REPORT = Path(os.environ.get(
 
 # 全量登记清单（硬编码，不依赖本机 machine.toml 是否配置 enabled_projects）：
 # 各用例 setUp 把它钉到模块级 VERSION_PROJECTS 上，保证用例与机器配置无关
-FULL_VERSION_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi", "codex"]
+FULL_VERSION_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi", "codex", "claudecode"]
 FULL_PULL_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi"]
 
 

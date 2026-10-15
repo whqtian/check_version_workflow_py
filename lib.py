@@ -61,7 +61,7 @@ ARCHIVE_DIRS = MACHINE.get("archive_dirs") or {}
 # -------------------------------------------------------------- 项目级元数据
 # 九张映射与 PowerShell 版 lib.ps1 $* 一一对应（2026-10-02 v0.13.0 形态）。
 # VERSION_PROJECTS / PULL_PROJECTS 为全量清单；下方按本机 enabled_projects 过滤为实际启用清单。
-VERSION_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi", "codex"]
+VERSION_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi", "codex", "claudecode"]
 PULL_PROJECTS = ["opencode", "MiMo-Code", "dbx", "oh-my-pi", "pi"]
 
 
@@ -97,6 +97,7 @@ EXPECTED_FILES = {
     "oh-my-pi": "",
     "pi": "",
     "codex": "",
+    "claudecode": "",
 }
 REPO_MAP = {
     "opencode": "anomalyco/opencode",
@@ -105,6 +106,7 @@ REPO_MAP = {
     "oh-my-pi": "can1357/oh-my-pi",
     "pi": "earendil-works/pi",
     "codex": "openai/codex",
+    "claudecode": "anthropics/claude-code",
 }
 UPDATE_CMDS = {
     "codex": "codex update",
@@ -112,6 +114,7 @@ UPDATE_CMDS = {
     "opencode": "opencode upgrade",
     "pi": "pi update",
     "MiMo-Code": "mimo upgrade",
+    "claudecode": "claude update",
 }
 # PATH 命令型项目（npm/bun/官方安装器全局安装）：本地版本 = 对 PATH 命令执行 --version
 PATH_VERSION_CMDS = {
@@ -120,6 +123,7 @@ PATH_VERSION_CMDS = {
     "opencode": "opencode",
     "pi": "pi",
     "MiMo-Code": "mimo",
+    "claudecode": "claude",
 }
 # 版本号取自 git tags 的项目（上游该线只打 tag 不发 release）：项目 → tag 前缀
 TAG_VERSION_REPOS = {"opencode": "v2"}
@@ -136,6 +140,7 @@ AUTO_UPGRADE = {
     "MiMo-Code": {"shell": "bash", "process_names": ["mimo"]},
     "pi": {"shell": "bash", "process_names": ["pi"], "post_cmds": ["pi update --extensions"]},
     "codex": {"shell": "powershell", "process_names": []},
+    "claudecode": {"shell": "bash", "process_names": ["claude"]},
 }
 # 文件替换型升级元数据（upgrade.py）：目前仅 dbx（唯一下载型项目）
 UPGRADE_META = {

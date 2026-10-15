@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-15 — v1.6.0：新增 Claude Code 追踪（claudecode）
+
+- **需求**（用户）：类似 codex，增加 claudecode 的版本/更新跟踪项
+- **feature**：`lib.py` 六处映射新增 `claudecode`——`VERSION_PROJECTS` 末尾、`REPO_MAP["anthropics/claude-code"]`、`UPDATE_CMDS["claude update"]`、`PATH_VERSION_CMDS["claude"]`、`AUTO_UPGRADE[shell=bash, process_names=["claude"]]`、`EXPECTED_FILES[""]`。与 codex 同属命令更新型：`EXPECTED_FILES` 为空 → 落后时报告状态 WAIT（无安装包资产匹配），但 `proj in UPDATE_CMDS` 命中（compare_versions 分支序：AHEAD → UPDATE_CMDS → has_match）→ 进 `command_projects`，由 auto_upgrade 走「命令更新」询问
+- **配置依据**（本机实测）：`claude` 位于 `~\.local\bin\claude.exe`（官方安装器，非 npm 全局）；`claude --version` → `2.1.300 (Claude Code)`（`path_command_version` 正则提取首个 x.y.z 即可）；`claude update` 子命令存在（help 显示 `update|upgrade`）；`claude.exe` 为独立原生映像，tasklist 可精确检测 → `process_names=["claude"]`（区别于 codex 的 `[]`——codex 有常驻 daemon 不检测）
+- **契约**：`PULL_PROJECTS` 不含 claudecode（工作目录无该仓库，与 codex 同）；`TAG_VERSION_REPOS` / `UPGRADE_META` 不涉及（走 releases/latest、非下载型）；`normalize_version` 无需改动（tag `v2.1.300` 剥 `v` 后即语义化版本）；九张映射保持全量，单项目显式查询不受 enabled_projects 影响
+- **文档**：README 追踪项目表 6 → 7 个并新增 claudecode 行、第 3 行版本说明、PATH 命令型项目清单、命令更新 shell 分组（claude 归 bash）；check_version_workflow.md 版本获取/命令更新/按需执行更新三处清单同步；machine.example.toml `enabled_projects` 示例与 PATH 命令型注释同步
+- **验证**：`get_releases.py claudecode` → `v2.1.300 | assets: 10 | update: claude update`；`get_local.py claudecode` → `2.1.300`；`run_standard.py` 全流程 Projects Tracked: 5（本机 enabled_projects 已加 claudecode），报告表格含 claudecode 行且 v2.1.300 = 2.1.300 OK；`auto_upgrade.py MiMo-Code` 仍 Unknown（本机过滤生效）；unittest 55 项全绿（1 skip 为真实报告夹具缺省）
+- VERSION 1.5.9 → 1.6.0
+
 ## 2026-10-12 — v1.5.9：pull 入口校验——点名非 git 仓库目录不再落到父仓库
 
 - **需求**（用户）：修 P1（入口校验）

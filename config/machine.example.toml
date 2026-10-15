@@ -18,7 +18,7 @@
 # 本机启用的追踪项目（缺省/空列表 = 全部启用；顺序任意，实际顺序跟随 lib.py VERSION_PROJECTS）；
 # 未知项目名会被忽略并在 stderr 给出 WARNING。用于在某台机器上只追踪部分项目，
 # 单项目显式查询（run_standard.py <项目名>）等仍以 lib.py 的全量登记口径为准
-# enabled_projects = ['opencode', 'dbx', 'codex']
+# enabled_projects = ['opencode', 'dbx', 'codex', 'claudecode']
 
 # pull all 时额外排除的目录名列表（两套工作流仓库自身始终自动排除）
 pull_all_exclude = []
@@ -32,7 +32,7 @@ pull_all_exclude = []
 
 # 各项目安装目录（get_local.py 读取版本、upgrade.py 替换文件的目标）
 # 键名必须与 lib.py 的 UPGRADE_META 一致（当前仅 dbx 为下载替换型项目）；
-# PATH 命令型项目（opencode/pi/oh-my-pi/MiMo-Code/codex）无需在此登记
+# PATH 命令型项目（opencode/pi/oh-my-pi/MiMo-Code/codex/claudecode）无需在此登记
 [install_dirs]
 # dbx = 'D:\Soft\DBX\'
 
