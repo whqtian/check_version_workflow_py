@@ -2,6 +2,8 @@
 
 AI 助手在本仓库工作的指南。项目全中文（注释/文档/commit message），产出保持中文。
 
+> **遇到问题先查 [LESSONS.md](./LESSONS.md)**——报错、命令失败、行为不符预期时先对照错题本；解决新问题后必须把「现象/根因/解法/日期」追加进去。本仓库近半数的坑（网络阻断、代码页解码、TOML 键序、伞仓库污染）都复发过不止一次。
+
 ## 项目概述
 
 GitHub 项目版本追踪工具（Python 版）：追踪 7 个 GitHub 项目的最新 release 与本地安装版本，对比后写入 `project_version.md` 报告，并按需自动更新——命令更新型 6 项（`omp update`、`claude update` 等）与下载替换型 1 项（dbx）。手动运行，无定时任务。2026-10-02 自 PowerShell 版 v0.13.0 平行迁移；PS 版已冻结为参考实现（本机目录已移除），行为对齐、不回移植。
@@ -45,7 +47,7 @@ check_github/check_repos/check_shallow.py   辅助脚本
 tests/test_all.py        unittest 55 项（单文件，15 个测试类）
 config/machine.example.toml  模板（入库）；config/machine.toml 本机配置（不入库）
 docs/python-migration-report.md   PS→py 迁移报告
-VERSION / changelog.md / README.md / check_version_workflow.md
+VERSION / changelog.md / README.md / check_version_workflow.md / AGENTS.md / LESSONS.md
 E:/code/project_version.md   报告实际落盘处（仓库外，格式是跨语言契约勿随手改）
 ```
 
@@ -101,8 +103,14 @@ python -m unittest discover -s tests   # 全部测试（无 build/lint/打包步
 - `CVW_REAL_REPORT` 环境变量覆盖真实报告夹具路径；缺省文件不存在时 1 项 skip（属预期）
 - 行为修改的验证惯例：先复现后修复；`-WhatIf` / 单项目路径冒烟；真实 `run_standard.py` 端到端确认 Need Update 与报告表格
 
-## 注意
+## 错题本（LESSONS.md）
 
+- 位置：仓库根 `LESSONS.md`，倒序记录实际踩过的问题（现象/根因/解法/日期）
+- **碰问题先查**：报错指纹（错误消息原文）能直接对上报错类别；网络类（git push 失败、GitHub 不可达）、解码类（UnicodeDecodeError/CP936）、静默失效类（TOML 键序、配置不生效）优先对照
+- **解决必记**：新问题解决后追加一条；条目只收「实际发生且已验证解法」的，不收猜测性预防措施
+- 与 changelog 的分工：changelog 记「改了什么」（版本维度），LESSONS 记「为什么错、怎么避」（问题维度）；同一问题两边都可记，角度不同
+
+## 注意
 - 旧文档中的 `D:\code` 为迁移前路径；实际工作目录与报告在 `E:/code`
 - `E:/code` 是伞目录（多独立仓库并存）：本仓库只是其中子目录，报告落在伞根；git 操作一律 `git -C E:/code/check_version_workflow_py`，勿在伞根操作
 - README「本机配置」TOML 示例片段键序有误（`pull_all_exclude` 位于 `[install_dirs]` 之后，照抄会解析进该表失效）——以 `config/machine.example.toml` 键序为准
