@@ -10,16 +10,15 @@
 
 ---
 
-## 2026-10-15 git push 连续失败，但浏览器能打开 GitHub（代理问题）
 
-- **现象**：`git push` 连续 4 次失败，报错依次为 `Empty reply from server` / `Connection was reset` / `Could not connect to github.com:443`；但用户浏览器能正常访问 GitHub 网页。commit `f053306` 安全留在本地，重试无意义。
+## 2026-10-15 git push 连续失败，但浏览器能打开 GitHub（代理 / TUN 模式）
 - **根因**：git 直连 443 被间歇阻断（ping 通不代表 HTTPS 通——ICMP 不走 443）。浏览器能访问是因为走了代理；git 默认不走。系统代理注册表 `ProxyServer=127.0.0.1:7890` 但 `ProxyEnable=0`（关闭状态的残留值，勿被骗）；实际代理是 v2rayN（`xray.exe` 监听 `127.0.0.1:10808`，socks5 混合端口）。
 - **诊断顺序**：`git push` 失败 → `ping github.com`（通也不能排除 443 被阻断）→ `netstat -ano | grep LISTEN` + `tasklist` 找本地代理端口 → `curl -x socks5h://127.0.0.1:10808 -sI https://github.com` 验证通 → 走代理推送。
 - **解法**（用户明确：临时性，仅本次，禁止持久化）：
   ```bash
   git -c http.proxy=socks5h://127.0.0.1:10808 -c https.proxy=socks5h://127.0.0.1:10808 push origin master
   ```
-  用 `-c` 一次性参数，不写 `git config --global`，不设环境变量（已验证无残留）。
+- **TUN 模式（2026-10-15 下午验证）**：用户把 v2rayN 切到 TUN（虚拟网卡接管全流量）后，git **直连即可**，不带任何 `-c` 代理参数；`curl -sI https://github.com` 直连返回 200。两种模式的判断：先试直连 push，失败再试 socks5h 代理参数，最后才怀疑网络本身。代理端口（10808）和模式（TUN/系统代理）是用户侧可变状态，动手前可问一句或用 curl 探测，不要假设。
 
 ## 2026-10-09 tasklist 输出解码异常，Thread-1 UnicodeDecodeError 吞掉 stdout
 
