@@ -10,15 +10,47 @@
 
 ---
 
+## 2026-10-16 仓库状态会话间漂移：测试数 43→47→55 与"神秘提交"9b13a08
+
+- **现象**：同一仓库测试数从 43 变 47 又变 55（均全绿）；某次拉取后 HEAD 多出一个自己没提交过的 `9b13a08`，一度怀疑测试动态生成或环境被改。
+- **根因**：**同一仓库有另一会话在并行工作**（`git log -1 --format="%ci %an"` → `2026-10-12 13:30:58 whqtian`，`git show --stat` 见 README/VERSION/changelog/pull_projects.py 被改）。测试增量 = pull 进来的新测试（43→47）+ 本地另一会话提交的测试（47→55）。会话记忆里的"仓库现状"过期了。
+- **解法**（三步定位）：`git reflog` 还原 commit→pull→commit 时间线 → `git log --oneline -2 -- tests/test_all.py` 找测试文件被哪个提交改过 → `grep -c "def test_" tests/test_all.py` 与实际运行数对齐。
+- **教训**：报告测试数量或版本状态前，先确认 HEAD 与 reflog；不要把环境漂移当成自己引入的 bug。
+
+## 2026-10-16 edit hashline 工具三种错法（两次硬报错 + 两次静默损坏）
+
+- **现象**（4 次事件，均在 10-15/16 写文档时）：
+  - `input must begin with "[PATH#HASH]" on the first non-blank line for anchored edits`——把 `old_string/new_string` 风格的内容直接塞 input；
+  - ``line 4: `-` rows are not valid … For Markdown bullets or other literal `-` lines, prefix the literal row with `+`: `+- item` ``——PUT 体里裸 `-` 行被当成 CUT 指令；
+  - `PUT 106.=106` 写「错题本」节时**静默吞掉**该行原有的「注意」节首条（`D:\code` 旧路径条目）；
+  - `PUT 15.=15` 下写 `-旧标题`+`+新标题`，harness 只保留 `+` 行（`only +new rows were kept`）→ 旧标题没被替换，13 行与 15 行标题重复，且 `PUT >32` 的 bullet 插进了错误的 section。
+- **根因**：edit 对已存在文件只接受 haseline patch（`[PATH#TAG]` + PUT/CUT ops）；`PUT N.=N` 是**替换**该行（替换体不含原内容 = 删除）；**没有 diff 语法**（`-旧/+新` 里的 `-` 行被直接丢弃）；同一 edit 内多个 op 的行号都基于编辑前快照，前面的 PUT 会让后面的 `>N` 指向漂移后的位置。
+- **解法**（均已验证）：用 `[PATH#TAG]` 锚头；字面 `-` 行写 `+-`；覆盖型 PUT 必须把原行一并写进替换体，**插入优先用 `PUT >N`**（不占行号、不会吞内容）；每次 PUT 后立即窄范围 read 回读目标区段；错位后用 `CUT 坏行` + `PUT >正确行` 组合修正（本次 `CUT 13` + `PUT 22.` + `CUT 33` 修好 LESSONS.md）。
+- **教训**：edit 之后必须回读验证，静默损坏比硬报错更危险（硬报错至少拦得住）。
+
+## 2026-10-15 Windows 目录被占用，Restart Manager/handle/Get-Process 全部查不到
+
+- **现象**：移动 `E:\code\check_version_workflow` 失败——`FAILED: The process cannot access the file because it is being used by another process.`。Restart Manager 脚本扫 288 个文件「未发现锁定进程」；`Get-Process | ? Path` 匹配无结果；句柄层干净但目录仍锁着。
+- **根因**：目录锁来自**进程的 CWD**（当前工作目录）。Restart Manager 只报文件句柄锁，不覆盖 CWD 持有；`Get-Process` 只匹配 exe 镜像路径。真实持有者是 7 个已退出 omp 实例遗留的**孤儿 MCP 进程**（bun/cmd/node，父进程已不在，`npx mcp-dm8-server`、`bing-cn-mcp-enhanced` 等）。
+- **解法**（已验证）：PEB 读 cwd（`NtQueryInformationProcess` 脚本）枚举「成功读取 cwd 的进程数: 198」→ 命中 7 个 cwd 在目标目录的进程 → `wmic` 顺 `ParentProcessId` 溯源确认是孤儿 → `Stop-Process -Force` → 复检清空 → `MOVED OK`。
+- **占目录排查顺序**：`wmic process where "CommandLine like '%<关键词>%'"` → PEB cwd 枚举 → 父进程溯源 → 杀掉后复检再操作。
+- **附带**：`Get-CimInstance` 在本机 pwsh 7 上直接崩（`The type initializer for 'Microsoft.Management.Infrastructure.Native.ApplicationMethods' threw an exception`），用 `wmic` 替代。
+
+## 2026-10-09 Git Bash 双引号内 `$R`/`$I` 被 shell 展开，回收站验证连续假阴性
+
+- **现象**：验证归档删除是否进了回收站，`py -c "...p.name.startswith('$R')..."` 两轮都报「回收站中找到原内容: 未找到」——但直接列目录明明看到 `$R088T8O.zip` 在。
+- **根因**：`$Recycle.Bin`、`$R…`、`$I…` 这类回收站文件名天然撞 shell 变量语法。Git Bash 先展开一层，`py -c "..."` 双引号内 `\$R` 的转义到 Python 时已失效，`startswith('$R')` 实际匹配空串前缀 → 永远"未找到"。附带踩到枚举 `C:\$Recycle.Bin\S-1-5-18` 报 `PermissionError: [WinError 5] 拒绝访问`（SYSTEM 目录），以及自己的 SID 过滤规则把用户 SID `S-1-5-21-…` 误当 `S-1-5-20` 前缀挡掉。
+- **解法**（已验证）：改用带引号定界符的 heredoc `py - <<'PYEOF'`（单引号定界符阻止一切展开）→ 「回收站中命中: ['$RTWC8VT.zip'] 结论: 回收站删除验证通过」。枚举回收站只进本机用户 SID 子目录。
+- **教训**：凡是字符串里带 `$`（尤其 `$R`/`$I`/`$Recycle.Bin`）的 Python 验证脚本，一律 heredoc 单引号定界，别用 `py -c "..."`。注意方向：失败的是 `py -c`，heredoc 是解法不是坑。
 
 ## 2026-10-15 git push 连续失败，但浏览器能打开 GitHub（代理 / TUN 模式）
-- **根因**：git 直连 443 被间歇阻断（ping 通不代表 HTTPS 通——ICMP 不走 443）。浏览器能访问是因为走了代理；git 默认不走。系统代理注册表 `ProxyServer=127.0.0.1:7890` 但 `ProxyEnable=0`（关闭状态的残留值，勿被骗）；实际代理是 v2rayN（`xray.exe` 监听 `127.0.0.1:10808`，socks5 混合端口）。
+
+- **现象**：`git push` 连续多次失败，报错依次 `Empty reply from server` / `Recv failure: Connection was reset` / `Failed to connect to github.com:443` / `schannel: failed to receive handshake, SSL/TLS connection failed`；用户浏览器能正常访问 GitHub。commit 安全留在本地。
+- **根因**：git 直连 443 被间歇阻断（ping 通不代表 HTTPS 通——ICMP 不走 443）。浏览器能访问是因为走了代理；git 默认不走。系统代理注册表 `ProxyServer=127.0.0.1:7890` 但 `ProxyEnable=0`（关闭状态的残留值，勿被骗）；实际代理是 v2rayN（`xray.exe` 监听 `127.0.0.1:10808`，socks5 混合端口）。**代理链路本身也会握手超时**（schannel），不是万能兜底。
 - **诊断顺序**：`git push` 失败 → `ping github.com`（通也不能排除 443 被阻断）→ `netstat -ano | grep LISTEN` + `tasklist` 找本地代理端口 → `curl -x socks5h://127.0.0.1:10808 -sI https://github.com` 验证通 → 走代理推送。
-- **解法**（用户明确：临时性，仅本次，禁止持久化）：
-  ```bash
-  git -c http.proxy=socks5h://127.0.0.1:10808 -c https.proxy=socks5h://127.0.0.1:10808 push origin master
-  ```
-- **TUN 模式（2026-10-15 下午验证）**：用户把 v2rayN 切到 TUN（虚拟网卡接管全流量）后，git **直连即可**，不带任何 `-c` 代理参数；`curl -sI https://github.com` 直连返回 200。两种模式的判断：先试直连 push，失败再试 socks5h 代理参数，最后才怀疑网络本身。代理端口（10808）和模式（TUN/系统代理）是用户侧可变状态，动手前可问一句或用 curl 探测，不要假设。
+- **解法**（两种模式，均已验证）：
+  - socks 代理模式：`git -c http.proxy=socks5h://127.0.0.1:10808 -c https.proxy=socks5h://127.0.0.1:10808 push origin master`（一次性 `-c`，勿写 `git config --global`，勿设环境变量——已验证无残留）
+  - **TUN 模式**（用户后来切换，2026-10-15 下午验证）：git **直连即可**，不带任何代理参数，`curl -sI https://github.com` 直连 200。判断顺序：先直连 push → 失败再 socks5h 参数 → 再怀疑网络。代理端口和模式是用户侧可变状态，动手前问一句或用 curl 探测，不要假设。
 
 ## 2026-10-09 tasklist 输出解码异常，Thread-1 UnicodeDecodeError 吞掉 stdout
 
@@ -29,8 +61,8 @@
 
 ## 2026-10-08 在伞目录 E:/code 里执行 git pull，把子项目文件污染进伞仓库
 
-- **现象**：在 `E:/code/check_version_workflow_py`（当时是空目录）跑 `git pull`，git 向上找到 `E:/code/.git`（伞仓库）执行，产生与远程仓库的 add/add 合并冲突，差点把 GitHub 上 py 项目的内容合并进伞仓库根目录。
-- **根因**：`E:/code` 是伞仓库（.gitignore 用 `*/` 忽略子目录，只追踪 4 个管理文件），其下各项目是独立 git 仓库。git 从 cwd 向上查找 `.git`，在子项目目录里执行 git 命令未必操作的是子项目自己的仓库（空目录尤其危险）。
+- **现象**：在 `E:/code/check_version_workflow_py`（当时是空目录）跑 `git pull`，git 向上找到 `E:/code/.git`（伞仓库）执行，产生 `fatal: refusing to merge unrelated histories` 与两个文件 `CONFLICT (add/add)`，差点把 GitHub 上 py 项目的内容合并进伞仓库根目录。`read E:/code/check_version_workflow_py/.gitignore` 报 not found，但 git 说它有冲突——当时误猜「路径大小写问题」，实为 cwd 与仓库根坐标系混淆（冲突文件路径全带 `../` 前缀，落在伞仓库根，空子目录里 read not found 是正确行为）。
+- **根因**：`E:/code` 是伞仓库（.gitignore 用 `*/` 忽略子目录，只追踪 4 个管理文件），其下各项目是独立 git 仓库。git 从 cwd 向上查找 `.git`，在子项目目录里执行 git 命令未必操作的是子项目自己的仓库（空目录尤其危险）。合并暂存期间子目录里会短暂出现 `../` 路径的文件，`merge --abort` 后消失。
 - **解法**：子项目 git 操作一律显式定位：`git -C E:/code/check_version_workflow_py <命令>`，或先 `git rev-parse --show-toplevel` 确认仓库根。往空目录 clone 前先确认目录真为空、且不是伞仓库的工作范围。
 - **教训**：任何 git 操作前先 `git rev-parse --show-toplevel` 确认落点；`pull_projects.py` v1.5.9 的入口仓库根校验即来自此教训。
 
