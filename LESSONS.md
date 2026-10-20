@@ -10,6 +10,22 @@
 
 ---
 
+## 2026-10-16 pull_projects 失败只报 exit 128，git 的真实原因被吞
+
+- **现象**（家里机 `run_standard.py -Yes`）：7 个仓库全部 `FAILED (fetch, exit 128)`，看不出为什么；`claude update` 也报 `ECONNREFUSED`。想诊断都不知道从哪下手。
+- **根因**：`pull_one` 里 `results[name]` **本来就存了** git 的 stderr 摘要（`' '.join(out.split())`），但 `print` 只打 `FAILED (fetch, exit {code})`——信息在返回值里，控制台看不到。同类还有 checkout/reset/except 三个分支。
+- **解法**：加 `_brief(text, limit=220)`（压行 + 截断），4 处失败 print 都补上原因摘要。真实冒烟（remote 指向 `https://127.0.0.1:1/x.git`）：
+  `FAILED (fetch, exit 128) - fatal: unable to access '...': Failed to connect to 127.0.0.1:1 after 2112 ms: Could not connect to server`
+- **教训**：日志/控制台输出与返回值要同时给人看。失败路径尤其如此——`exit 128` 对 git 来说是个万能码，不附带 stderr 等于没报错。
+
+## 2026-10-16 run_standard Ctrl+C 刷一大段 traceback
+
+- **现象**（家里机）：`run_standard.py -Yes` 跑到 pull all 阶段按 Ctrl+C，冒出 `pull_projects.main → pull_one → _git → subprocess.run → threading → KeyboardInterrupt` 整条栈，最后还带 `raise SystemExit(main(...))`。
+- **根因**：`main()` 没有捕获 `KeyboardInterrupt`，它从子调用一路冒到 `__main__`。
+- **解法**：原 `main` 改名 `_run`，新增包装 `main`——`try: return _run(argv) except KeyboardInterrupt: print("已中断…"); return 130`。退出码 130 是 SIGINT 的 shell 惯例（128+2）。已验证：`raise SystemExit(main([]))` → 进程退出码 130，无 traceback。
+- **注意**：Windows 下用 `subprocess.Popen` + `os.kill(pid, CTRL_C_EVENT)` 发 Ctrl+C **不可靠**（实测未送达子进程，子进程睡满超时正常退出）——真实信号冒烟做不了，靠单测 `test_ctrl_c_returns_130_without_traceback` + 退出码链路覆盖。要真验得手工在终端按 Ctrl+C。
+- **同类参考**：同次家里机日志里 `claude update` 失败是 `ECONNREFUSED 35.190.46.17:443`（downloads.claude.ai，GCLB），与 git fetch 全挂是两个独立目标；而 `api.github.com` 同时是通的——**同一份日志内 API 通、git 不通，即可判定是分域名阻断而非全网断**。
+
 ## 2026-10-16 get_releases 崩在 IncompleteRead——重试与降级两处 except 都漏了它
 
 - **现象**（家里机 `run_standard.py -Yes`，10-16）：前 3 个项目正常，取第 4 个 codex 时崩：

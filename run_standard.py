@@ -89,7 +89,7 @@ def run_update_prompts(result: dict, project_name: str, auto_yes: bool) -> None:
         pull_projects.main("all")
 
 
-def main(argv) -> int:
+def _run(argv) -> int:
     project_name = ""
     pull = False
     auto_yes = False
@@ -183,6 +183,16 @@ def main(argv) -> int:
     if not pull:
         run_update_prompts(result, project_name, auto_yes)
     return 0
+
+
+def main(argv) -> int:
+    """入口包装：把 Ctrl+C（KeyboardInterrupt）转成干净退出码 130，不刷 traceback。
+    pull all、子脚本调用等交互阶段被中断时，已执行的步骤与已写出的报告不受影响。"""
+    try:
+        return _run(argv)
+    except KeyboardInterrupt:
+        print("\n已中断（Ctrl+C）；已执行的步骤与已写出的报告不受影响。")
+        return 130
 
 
 if __name__ == "__main__":

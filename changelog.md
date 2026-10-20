@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-16 — v1.6.2：Ctrl+C 干净退出（130 不刷栈）；pull 失败控制台显示 git 真实原因
+
+- **需求**（用户）：家里机 `run_standard.py -Yes` 两次踩坑——① pull all 阶段 Ctrl+C 刷出一整段 KeyboardInterrupt traceback；② 7 个仓库 `FAILED (fetch, exit 128)` 完全看不出为什么，无法诊断
+- **fix ①**：`run_standard.py` 原 `main` 改名 `_run`，新增包装 `main`——`try: return _run(argv) except KeyboardInterrupt: print("已中断（Ctrl+C）；已执行的步骤与已写出的报告不受影响。"); return 130`。覆盖 Step 0-5 与 pull all 全部路径（中断时 `finally: lock.release()` 仍先执行，锁不泄漏）；退出码 130 取 SIGINT 的 shell 惯例
+- **fix ②**：`pull_projects.py` 新增 `_brief(text, limit=220)`（压行 + 截断），`pull_one` 的 checkout / fetch / reset / except 四个失败分支的 `print` 都补上原因摘要。原先 `results[name]` 已存 stderr 摘要但控制台不显示——`exit 128` 是 git 的万能码，不附 stderr 等于没报错
+- **测试**：新增 `TestCtrlCAndGitErrorVisibility` 3 例（Ctrl+C → 130 且打印已中断；`_brief` 压行与截断；`pull_one` fetch 失败时 results 与控制台输出都含 git 真实原因）；61 项全绿（1 skip）
+- **验证**：真实冒烟——remote 指向 `https://127.0.0.1:1/x.git` 调 `pull_one`，控制台输出 `FAILED (fetch, exit 128) - fatal: unable to access '...': Failed to connect to 127.0.0.1:1 after 2112 ms: Could not connect to server`；退出码链路 `raise SystemExit(main([]))` → 进程退出码 130 且无 Traceback
+- **已知限制**：Windows 下 `subprocess.Popen` + `os.kill(pid, CTRL_C_EVENT)` 发 Ctrl+C 实测未送达子进程，真实信号冒烟做不了，靠单测 + 退出码链路覆盖（已记 LESSONS.md）
+- VERSION 1.6.1 → 1.6.2
+
 ## 2026-10-16 — v1.6.1：修 get_releases 崩在 IncompleteRead（重试与降级两处 except 均漏协议层异常）
 
 - **需求**（用户）：家里机 `run_standard.py -Yes` 崩 `http.client.IncompleteRead(510420 bytes read, 51635 more expected)`，前 3 个项目已取到的结果作废

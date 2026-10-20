@@ -812,5 +812,67 @@ class TestHttpJsonIncompleteRead(unittest.TestCase):
         self.assertEqual(len(calls), 4)
 
 
+class TestCtrlCAndGitErrorVisibility(unittest.TestCase):
+    """v1.6.2 两处修复：
+    ① run_standard Ctrl+C 不刷 traceback，退出码 130；
+    ② pull_projects 失败时控制台也看得到 git 的真实原因（原先只存 results）。"""
+
+    def test_ctrl_c_returns_130_without_traceback(self):
+        def _boom(argv):
+            raise KeyboardInterrupt()
+
+        orig = run_standard._run
+        run_standard._run = _boom
+        try:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = run_standard.main([])
+        finally:
+            run_standard._run = orig
+        self.assertEqual(rc, 130)
+        self.assertIn("已中断", buf.getvalue())
+
+    def test_brief_collapses_and_truncates(self):
+        self.assertEqual(pull_projects._brief("a\n  b\tc"), "a b c")
+        self.assertEqual(pull_projects._brief(""), "")
+        long = "x" * 500
+        self.assertTrue(pull_projects._brief(long).endswith(" …"))
+        self.assertEqual(len(pull_projects._brief(long)), 222)  # 220 + " …"
+
+    def test_fetch_failure_shows_git_reason_on_console(self):
+        """用户实测痛点：7 个仓库全 FAILED (exit 128) 却看不到原因。"""
+        repo = Path(tempfile.mkdtemp(prefix="cvw_pullvis_"))
+        err = ("fatal: unable to access 'https://github.com/x/y.git/': "
+               "Failed to connect to github.com:443 after 21167 ms: "
+               "Could not connect to server")
+        try:
+            def fake_git(path, *args, timeout=None):
+                if args[0] == "rev-parse":
+                    return 0, str(repo) + "\n"
+                if args[0] == "branch":
+                    return 0, "master\n"
+                if args[0] == "status":
+                    return 0, ""
+                if args[0] == "rev-list":
+                    return 0, "0\n"
+                if args[0] == "fetch":
+                    return 128, err + "\n"
+                return 0, ""
+
+            orig = pull_projects._git
+            pull_projects._git = fake_git
+            results, buf = {}, io.StringIO()
+            try:
+                with redirect_stdout(buf):
+                    pull_projects.pull_one("demo", repo, results)
+            finally:
+                pull_projects._git = orig
+            # results 与控制台输出都必须含真实原因
+            self.assertIn("Could not connect to server", results["demo"])
+            self.assertIn("Could not connect to server", buf.getvalue())
+        finally:
+            shutil.rmtree(repo, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

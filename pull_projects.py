@@ -57,10 +57,18 @@ def _follow_latest_tag(name: str, path: Path, results: dict) -> None:
     code, out = _git(path, "checkout", "--detach", latest, timeout=FETCH_TIMEOUT)
     if code != 0:
         results[name] = f"FAILED: checkout {latest} exit {code} - {' '.join(out.split())}"
-        print(f"  FAILED (checkout {latest})")
+        print(f"  FAILED (checkout {latest}) - {_brief(out)}")
         return
     results[name] = f"OK (tag {current} -> {latest})"
     print(f"  OK (tag {current} -> {latest})")
+
+
+def _brief(text: str, limit: int = 220) -> str:
+    """把 git / 异常输出压成一行并按长度截断，供控制台展示。
+    完整内容本就存进 results[name]，这里只补「控制台看不到失败原因」的盲点
+    （2026-10-16 实测：7 个仓库 fetch 全 FAILED (exit 128)，原因被吞，无法诊断）。"""
+    s = " ".join((text or "").split())
+    return s if len(s) <= limit else s[:limit] + " …"
 
 
 def _git(path: Path, *args, timeout=None):
@@ -118,12 +126,12 @@ def pull_one(name: str, path: Path, results: dict) -> None:
         code, out = _git(path, "fetch", "--depth", "1", "origin", branch, timeout=FETCH_TIMEOUT)
         if code != 0:
             results[name] = f"FAILED: fetch exit {code} - {' '.join(out.split())}"
-            print(f"  FAILED (fetch, exit {code})")
+            print(f"  FAILED (fetch, exit {code}) - {_brief(out)}")
             return
         code, out = _git(path, "reset", "--hard", f"origin/{branch}", timeout=FETCH_TIMEOUT)
         if code != 0:
             results[name] = f"FAILED: reset exit {code} - {' '.join(out.split())}"
-            print(f"  FAILED (reset, exit {code})")
+            print(f"  FAILED (reset, exit {code}) - {_brief(out)}")
             return
         results[name] = "OK"
         print("  OK")
@@ -132,7 +140,7 @@ def pull_one(name: str, path: Path, results: dict) -> None:
         print(f"  TIMEOUT ({FETCH_TIMEOUT}s)")
     except Exception as e:
         results[name] = f"FAILED: {e}"
-        print("  FAILED")
+        print(f"  FAILED - {_brief(str(e))}")
 
 
 def summarize(results: dict) -> tuple[int, int, int]:
