@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import get_releases  # noqa: E402
 import lib  # noqa: E402
 import auto_upgrade  # noqa: E402
 import pull_projects  # noqa: E402
@@ -734,6 +735,81 @@ class TestPullEntryGuard(unittest.TestCase):
             self.assertEqual(self._guard(d), "SKIP: not a git repository root")
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class TestHttpJsonIncompleteRead(unittest.TestCase):
+    """get_releases._http_json 必须重试并降级 http.client.IncompleteRead。
+
+    2026-10-16 家里机实测：run_standard -Yes 取 codex 版本时崩
+    `http.client.IncompleteRead(510420 bytes read, 51635 more expected)`。
+    IncompleteRead 是 HTTPException 子类，不是 OSError/URLError 子类，
+    旧版两处 except 都漏它 → 逃过 4 次重试，也逃过 main 的降级捕获，
+    整个流程崩掉（前 3 个项目已取到的结果全部作废）。"""
+
+    def _patch(self, exc):
+        """让 urlopen 恒抛 exc，并吃掉 sleep；返回调用计数器。"""
+        import http.client
+        calls = []
+
+        class _Resp:
+            def read(self):
+                raise exc
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def _fake_urlopen(req, timeout=None):
+            calls.append(1)
+            return _Resp()
+
+        orig_u, orig_s = get_releases.urlopen, get_releases.time.sleep
+        get_releases.urlopen = _fake_urlopen
+        get_releases.time.sleep = lambda s: None
+        return calls, (orig_u, orig_s)
+
+    def _restore(self, saved):
+        get_releases.urlopen, get_releases.time.sleep = saved
+
+    def test_incomplete_read_exhausts_retries(self):
+        import http.client
+        exc = http.client.IncompleteRead(b"partial-body")
+        calls, saved = self._patch(exc)
+        try:
+            with self.assertRaises(http.client.IncompleteRead):
+                get_releases._http_json("https://api.github.com/repos/x", {})
+        finally:
+            self._restore(saved)
+        # 4 次尝试全部用尽才抛出（旧版第 1 次就抛）
+        self.assertEqual(len(calls), 4)
+
+    def test_other_http_exceptions_also_retried(self):
+        import http.client
+        exc = http.client.BadStatusLine("garbage")
+        calls, saved = self._patch(exc)
+        try:
+            with self.assertRaises(http.client.BadStatusLine):
+                get_releases._http_json("https://api.github.com/repos/x", {})
+        finally:
+            self._restore(saved)
+        self.assertEqual(len(calls), 4)
+
+    def test_main_degrades_to_none_not_crash(self):
+        """重试耗尽后 main 把该项目记 None 继续跑，不向上抛。"""
+        import http.client
+        exc = http.client.IncompleteRead(b"partial-body")
+        calls, saved = self._patch(exc)
+        buf = io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                data = get_releases.main("codex")
+        finally:
+            self._restore(saved)
+        self.assertEqual(data, {"repos": {"codex": None}})
+        self.assertIn("ERROR", buf.getvalue())
+        self.assertEqual(len(calls), 4)
 
 
 if __name__ == "__main__":

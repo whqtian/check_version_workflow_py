@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-10-16 get_releases 崩在 IncompleteRead——重试与降级两处 except 都漏了它
+
+- **现象**（家里机 `run_standard.py -Yes`，10-16）：前 3 个项目正常，取第 4 个 codex 时崩：
+  `http.client.IncompleteRead: IncompleteRead(510420 bytes read, 51635 more expected)`
+  整个流程退出，已取到的 3 个结果作废。
+- **根因**：`http.client.IncompleteRead` 继承自 `HTTPException`，**不是** `OSError`/`URLError` 子类。`get_releases._http_json` 的 `except (HTTPError, URLError, TimeoutError, OSError)` 和 `main` 的降级 `except` 都没覆盖它 → 逃过 4 次重试，也逃过「该项目记 None 继续跑」的降级，直接冒到顶层。触发条件：响应体大且传输中断——codex 有 176 个 asset（现已 318），`AssetNames` 拼成的 JSON 约 560KB。
+- **解法**：两处 except 都加 `HTTPException`（一个名字覆盖 IncompleteRead/BadStatusLine 等协议层异常）；`_http_json` 负责重试，`main` 负责重试耗尽后优雅降级。新增 `TestHttpJsonIncompleteRead` 3 例（IncompleteRead 用满 4 次重试、BadStatusLine 同样重试、main 记 None 不崩）。
+- **教训**：`urlopen` 的异常分两层——`URLError`/`OSError`（连接层）与 `HTTPException`（协议层，如响应体读一半断掉）。写重试时两层都要覆盖，否则"偶发网络问题"会以 Traceback 形式出现在用户脸上。同类缺陷 `auto_download._stream_download` 的重试列表仍是 `(HTTPError, URLError, OSError)`，**待修**（下载路径同样会 IncompleteRead）。
+
 ## 2026-10-16 仓库状态会话间漂移：测试数 43→47→55 与"神秘提交"9b13a08
 
 - **现象**：同一仓库测试数从 43 变 47 又变 55（均全绿）；某次拉取后 HEAD 多出一个自己没提交过的 `9b13a08`，一度怀疑测试动态生成或环境被改。

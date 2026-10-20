@@ -10,6 +10,7 @@ import sys
 import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+from http.client import HTTPException
 
 from lib import (REPO_MAP, TAG_VERSION_REPOS, UPDATE_CMDS, EXPECTED_FILES,
                  VERSION_PROJECTS, github_headers)
@@ -20,14 +21,16 @@ _REPOS = [{"name": p, "owner_repo": REPO_MAP[p]} for p in VERSION_PROJECTS]
 def _http_json(url: str, headers: dict, timeout: int = 10, retries: int = 4):
     """GET + JSON 解析；本机对 GitHub API 偶发 SSL EOF 抖动（已知环境问题），与
     auto_download 下载同策略但更强：共 retries 次尝试、间隔 1/2/4s 指数递增
-    （实测 3 次连挂的抖动窗口可超 3s，1/2/4 撑过 7s）。"""
+    （实测 3 次连挂的抖动窗口可超 3s，1/2/4 撑过 7s）。http.client 协议层异常
+    （IncompleteRead 等，HTTPException 子类而非 OSError，旧版会逃过重试与降级）
+    同样纳入重试——GitHub 大响应体（如 codex 176 个 asset，约 560KB）易触发。"""
     last_exc = None
     for attempt in range(1, retries + 1):
         req = Request(url, headers={**headers, "User-Agent": "check-version-workflow"})
         try:
             with urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, OSError) as e:
+        except (HTTPError, URLError, TimeoutError, OSError, HTTPException) as e:
             last_exc = e
             if attempt < retries:
                 time.sleep(2 ** (attempt - 1))
@@ -123,7 +126,7 @@ def main(project_name: str = "") -> dict:
                     print(f"{proj_name} | {release['tag_name']} | assets: {len(assets)}{file_part}")
                     results[proj_name] = {"Tag": release["tag_name"],
                                           "AssetCount": len(assets), "AssetNames": asset_names_str}
-        except (HTTPError, URLError, RuntimeError, KeyError, ValueError) as e:
+        except (HTTPError, URLError, RuntimeError, KeyError, ValueError, HTTPException) as e:
             for proj_name in repo_projects[repo["owner_repo"]]:
                 print(f"{proj_name} | ERROR: {e}")
                 results[proj_name] = None

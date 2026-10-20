@@ -1,6 +1,6 @@
 # check_version_workflow_py — GitHub 项目版本追踪工具（Python 版）
 
-> **当前版本**：1.6.0（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag；v1.5.6 起 `machine.toml` 支持 `[extra_repos]` 登记工作目录之外的仓库参与 pull；v1.5.7 起结尾询问精简为两次——「更新」（下载/命令更新）与「pull all」，中间步骤跟随下载的选择；v1.5.8 修正 pull 汇总把 tag 跟随成功计成 `Failed`；v1.5.9 起 pull 入口校验 path 必须为 git 仓库根，点名非仓库目录只 SKIP 不落到父仓库；v1.6.0 起新增 Claude Code 追踪（`claude --version` / `claude update`））
+> **当前版本**：1.6.1（2026-10-02 自 PowerShell 版 v0.13.0 平行迁移而来，行为对齐；v1.3.0 起 pi 升级后自动执行 `pi update --extensions`；v1.4.0 起 opencode 进程检测按数量阈值，仅 1 个进程（常驻后台 service）不阻塞升级；v1.5.0 起下载型项目升级后自动归档安装包并清理旧包——归档目录经本机 `config\machine.toml` 的 `[archive_dirs]` 配置，未配置则不归档；v1.5.4 撤销 zip 快照方案，real-api-pricing 恢复浅层 git 克隆；v1.5.5 起 `opencode-2` 冻结 tag 参考仓由 pull 自动跟随上游最新 `v2.*` tag；v1.5.6 起 `machine.toml` 支持 `[extra_repos]` 登记工作目录之外的仓库参与 pull；v1.5.7 起结尾询问精简为两次——「更新」（下载/命令更新）与「pull all」，中间步骤跟随下载的选择；v1.5.8 修正 pull 汇总把 tag 跟随成功计成 `Failed`；v1.5.9 起 pull 入口校验 path 必须为 git 仓库根，点名非仓库目录只 SKIP 不落到父仓库；v1.6.0 起新增 Claude Code 追踪（`claude --version` / `claude update`）；v1.6.1 起 GitHub API 取版本对 `IncompleteRead` 等协议层异常重试，单个项目失败不再崩掉整个流程）
 
 ## 概述
 

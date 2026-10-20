@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-10-16 — v1.6.1：修 get_releases 崩在 IncompleteRead（重试与降级两处 except 均漏协议层异常）
+
+- **需求**（用户）：家里机 `run_standard.py -Yes` 崩 `http.client.IncompleteRead(510420 bytes read, 51635 more expected)`，前 3 个项目已取到的结果作废
+- **bug**：`IncompleteRead` 继承自 `http.client.HTTPException`，**不是** `OSError`/`URLError` 子类。`get_releases._http_json` 的重试 `except (HTTPError, URLError, TimeoutError, OSError)` 与 `main` 的降级 `except (HTTPError, URLError, RuntimeError, KeyError, ValueError)` 都没覆盖它 → 逃过 4 次重试，也逃过「该项目记 None 继续跑」，直接冒到顶层崩掉整个流程。触发条件是响应体大且传输中断：codex release 的 `AssetNames` 拼成约 560KB JSON（当时 176 个 asset，现已 318）
+- **fix**：两处 except 均加 `HTTPException`（一个名字覆盖 IncompleteRead / BadStatusLine 等协议层异常）——`_http_json` 负责重试，`main` 负责重试耗尽后把该项目记 `None` 并打印 ERROR 行继续跑其余项目；`_http_json` docstring 补记两层异常的分类与本次坑
+- **测试**：新增 `TestHttpJsonIncompleteRead` 3 例（IncompleteRead 用满 4 次重试后仍抛出；BadStatusLine 同样重试 4 次；`main("codex")` 重试耗尽返回 `{"repos": {"codex": None}}` 且不抛异常）；58 项全绿（1 skip）
+- **验证**：真实 `python get_releases.py` 全量 5 项取齐（codex `rust-v0.163.0` assets 318、claudecode `v2.1.304` assets 10），无 traceback
+- **遗留**：`auto_download.py _stream_download` 的重试列表同为 `(HTTPError, URLError, OSError)`，下载路径同样会 IncompleteRead——本次按最小改动未动，已记入 LESSONS.md 待修
+- VERSION 1.6.0 → 1.6.1
+
 ## 2026-10-15 — v1.6.0：新增 Claude Code 追踪（claudecode）
 
 - **需求**（用户）：类似 codex，增加 claudecode 的版本/更新跟踪项
