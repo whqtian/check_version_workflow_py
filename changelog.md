@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-22 — v1.6.3：pull_projects.py 独立运行 Ctrl+C 干净退出（130 不刷栈）
+
+- **需求**（用户）：`python pull_projects.py all` 在 fetch 阶段按 Ctrl+C，冒出 `main → pull_one → _git → subprocess.communicate → threading.join` 整条 KeyboardInterrupt traceback
+- **根因**：v1.6.2 的入口包装只加在 run_standard.py；pull_projects.py 独立运行的 `__main__` 块裸调 `main(args)`，KeyboardInterrupt 从 `_git` 的 stdout 读线程 join 一路冒到顶层
+- **fix**：`__main__` 块 `main(args)` 包 `try/except KeyboardInterrupt`——打印「已中断（Ctrl+C）；已完成的仓库不受影响。」并以 130（128+SIGINT）退出；同时修正独立运行退出码——原先裸调丢弃 `main` 返回的 `{"results": ...}` dict，任一项目 FAILED 时进程仍退出 0，违背「退出码 1 = 任一失败」约定，现取 `summarize(results)` 的 failed 计数映射（0 = 无失败含全部跳过，1 = 任一失败）；`main` 签名与返回值不动，run_standard 的 `pull_projects.main("all")` 调用不受影响（其自身包装已覆盖该路径）
+- **验证**：exec 文件内真实 try 块 + 桩 main 抛 KeyboardInterrupt → 打印「已中断」且进程退出码 130；`pull_projects.py 不存在名` 正常路径 NOT FOUND/Failed: 1 → exit 1（修复前为 0）；`summarize({})` → (0,0,0) 空 results 安全退出 0；help 路径 exit 0；`py_compile` 通过；新增 `tests/test_all.py::TestPullProjectsStandaloneExitCodes` 4 项回归（单类冒烟通过，按用户要求未跑全套件）
+- VERSION 1.6.2 → 1.6.3
+
 ## 2026-10-16 — v1.6.2：Ctrl+C 干净退出（130 不刷栈）；pull 失败控制台显示 git 真实原因
 
 - **需求**（用户）：家里机 `run_standard.py -Yes` 两次踩坑——① pull all 阶段 Ctrl+C 刷出一整段 KeyboardInterrupt traceback；② 7 个仓库 `FAILED (fetch, exit 128)` 完全看不出为什么，无法诊断

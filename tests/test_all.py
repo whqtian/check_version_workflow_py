@@ -4,8 +4,10 @@
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -872,6 +874,59 @@ class TestCtrlCAndGitErrorVisibility(unittest.TestCase):
             self.assertIn("Could not connect to server", buf.getvalue())
         finally:
             shutil.rmtree(repo, ignore_errors=True)
+
+
+class TestPullProjectsStandaloneExitCodes(unittest.TestCase):
+    """v1.6.3：pull_projects.py 独立运行（__main__ 块）——
+    ① Ctrl+C 干净退出 130 不刷栈（与 run_standard v1.6.2 同约定）；
+    ② 退出码对齐仓库约定：任一 FAILED → 1，无失败（含全部跳过）→ 0（原先裸调
+    main(args) 丢弃返回 dict，FAILED 也 exit 0）。
+    run_standard 包内调用 pull_projects.main 的路径不经过 __main__ 块，不受影响。"""
+
+    def _run_main_block(self, fake_main):
+        """执行 pull_projects.py 文件里真实的 __main__ try 块源码（锚定
+        '    try:\\n        results = main(args)'），main 用桩替换，其余名字
+        （summarize 等）取自真实模块命名空间。返回 (exit_code, stdout)。"""
+        src = Path(pull_projects.__file__).read_text(encoding="utf-8")
+        i = src.index("    try:\n        results = main(args)")
+        ns = dict(vars(pull_projects))
+        ns["main"] = fake_main
+        ns["args"] = ["all"]
+        buf = io.StringIO()
+        code = None
+        with redirect_stdout(buf):
+            try:
+                exec(textwrap.dedent(src[i:]), ns)
+            except SystemExit as e:
+                code = e.code
+        return code, buf.getvalue()
+
+    def test_ctrl_c_exits_130_cleanly(self):
+        def _boom(args):
+            raise KeyboardInterrupt()
+
+        code, out = self._run_main_block(_boom)
+        self.assertEqual(code, 130)
+        self.assertIn("已中断", out)
+
+    def test_any_failed_exits_1(self):
+        code, _ = self._run_main_block(
+            lambda args: {"results": {"a": "OK", "b": "FAILED (fetch)"}})
+        self.assertEqual(code, 1)
+
+    def test_no_failure_exits_0(self):
+        # SKIP 不算失败：全部跳过时仍应退出 0
+        code, _ = self._run_main_block(
+            lambda args: {"results": {"a": "OK", "b": "SKIP: dirty"}})
+        self.assertEqual(code, 0)
+
+    def test_failed_project_cli_exits_1(self):
+        """真实 CLI 端到端：不存在项目名 → NOT FOUND → Failed 计 1 → 退出码 1
+        （v1.6.3 前为 0）。NOT FOUND 在 fetch 前返回，不碰网络。"""
+        r = subprocess.run(
+            [sys.executable, str(Path(pull_projects.__file__)), "cvw_no_such_proj_xyz"],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
 
 
 if __name__ == "__main__":

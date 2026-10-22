@@ -221,4 +221,12 @@ if __name__ == "__main__":
         print()
         print(f"Tracked projects ({len(PULL_PROJECTS)}): {', '.join(PULL_PROJECTS)}")
         raise SystemExit(0)
-    main(args)
+    try:
+        results = main(args)["results"]
+    except KeyboardInterrupt:
+        # Ctrl+C 中断：干净退出（130 = 128+SIGINT，与 run_standard v1.6.2 同约定），不刷 traceback
+        print("\n已中断（Ctrl+C）；已完成的仓库不受影响。")
+        raise SystemExit(130)
+    # 独立运行退出码对齐仓库约定：0 = 无失败（含全部跳过），1 = 任一失败
+    _, _, failed = summarize(results)
+    raise SystemExit(1 if failed else 0)
