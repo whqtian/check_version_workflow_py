@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-10-22 git fetch/pull 报 wincredman 无法持久化凭据——非交互环境偶发锁，凭据本体是好的
+
+- **现象**：`git pull`/`git fetch` 连续失败：`fatal: Unable to persist credentials with the 'wincredman' credential store.` → `error: unable to read askpass response from 'C:\Program Files\coreutils\bin\false.exe'` → `fatal: could not read Username for 'https://github.com': terminal prompts disabled`。几分钟前同仓库 pull 还成功，配置（`credential.helper=manager`）未动。
+- **根因**：GCM 访问 wincredman 偶发失败（瞬时锁或刷新竞态，未深究）；非交互环境（`GIT_TERMINAL_PROMPT=0`、`SSH_ASKPASS=false.exe`）把 GCM「交互索要凭据」的回退硬阻断——偶发抽风升级成硬失败。`cmdkey /list` 能看到 `git:https://github.com` 条目。
+- **解法**（已验证）：先 `printf 'protocol=https\nhost=github.com\n\n' | git credential fill` 测凭据可读性——能吐出 username/password 说明存储正常，直接重试 fetch/pull 即成功（实测一次通过）。勿动 credential.helper 配置。
+- **教训**：wincredman 报 persist 失败 ≠ 凭据坏了；先用 credential fill 分辨「存储真故障」与「瞬时抽风」，后者重试即可，别急着改配置。
+
 ## 2026-10-16 pull_projects 失败只报 exit 128，git 的真实原因被吞
 
 - **现象**（家里机 `run_standard.py -Yes`）：7 个仓库全部 `FAILED (fetch, exit 128)`，看不出为什么；`claude update` 也报 `ECONNREFUSED`。想诊断都不知道从哪下手。
