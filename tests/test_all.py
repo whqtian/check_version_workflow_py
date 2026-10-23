@@ -929,5 +929,30 @@ class TestPullProjectsStandaloneExitCodes(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
 
 
+class TestAutoUpgradeStandaloneCtrlC(unittest.TestCase):
+    """v1.6.4：auto_upgrade.py 独立运行（__main__ 块）Ctrl+C 干净退出 130 不刷栈。
+    run_standard 以子进程方式调它，Windows 控制台 Ctrl+C 进程组全收信号——
+    子进程也必须干净，否则刷出 subprocess.run → _winapi.WaitForSingleObject 栈。"""
+
+    def test_ctrl_c_exits_130_cleanly(self):
+        def _boom(argv):
+            raise KeyboardInterrupt()
+
+        src = Path(auto_upgrade.__file__).read_text(encoding="utf-8")
+        i = src.index("    try:\n        raise SystemExit(main(sys.argv[1:]))")
+        ns = dict(vars(auto_upgrade))
+        ns["main"] = _boom
+        ns["sys"] = sys
+        buf = io.StringIO()
+        code = None
+        with redirect_stdout(buf):
+            try:
+                exec(textwrap.dedent(src[i:]), ns)
+            except SystemExit as e:
+                code = e.code
+        self.assertEqual(code, 130)
+        self.assertIn("已中断", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

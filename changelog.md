@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-23 — v1.6.4：auto_upgrade.py 独立运行 Ctrl+C 干净退出（130 不刷栈）
+
+- **需求**（用户）：`run_standard.py -Yes` 跑到 `[Auto Upgrade]` 的 `pi update --extensions` 时按 Ctrl+C，auto_upgrade 子进程刷出 `main → invoke_auto_upgrade_one → subprocess.run → _winapi.WaitForSingleObject` 整条 KeyboardInterrupt traceback（末尾仍打出父进程 run_standard 的「已中断」提示）
+- **根因**：Windows 控制台 Ctrl+C 发给整个进程组——v1.6.2 的 run_standard 包装只护住父进程；auto_upgrade.py 作为子进程运行，其 `__main__` 块裸调 `main(sys.argv[1:])`，栈从 `subprocess.run` 一路冒到顶层
+- **fix**：`__main__` 块包 `try/except KeyboardInterrupt`——打印「已中断（Ctrl+C）；已完成的升级不受影响。」并以 130（128+SIGINT）退出；main 的失败映射退出码 1 语义不动；中断时 main 的 `finally: lock.release()` 先行执行，锁不泄漏
+- **验证**：exec 文件内真实 try 块 + 桩 main 抛 KeyboardInterrupt → 「已中断」+ 退出码 130；`py_compile` 通过；新增 `tests/test_all.py::TestAutoUpgradeStandaloneCtrlC`（单类冒烟通过，按用户要求未跑全套件）
+- VERSION 1.6.3 → 1.6.4
+
 ## 2026-10-22 — v1.6.3：pull_projects.py 独立运行 Ctrl+C 干净退出（130 不刷栈）
 
 - **需求**（用户）：`python pull_projects.py all` 在 fetch 阶段按 Ctrl+C，冒出 `main → pull_one → _git → subprocess.communicate → threading.join` 整条 KeyboardInterrupt traceback

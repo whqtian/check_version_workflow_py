@@ -205,4 +205,10 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    # Ctrl+C 中断：干净退出（130 = 128+SIGINT，与 run_standard v1.6.2 / pull_projects v1.6.3 同约定），
+    # 不刷 traceback；main 的 finally 先行 lock.release()，锁不泄漏
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        print("\n已中断（Ctrl+C）；已完成的升级不受影响。")
+        raise SystemExit(130)
