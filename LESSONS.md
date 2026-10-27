@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-10-27 magpie 在 pull all 里永远 SKIP (unpushed commits)——浅克隆 + 上游 rebase 的孤儿提交
+
+- **现象**：`pull_projects.py all` 中 13 个仓库 OK，唯独 magpie 恒 `SKIP (unpushed commits)`。该 SKIP 不自愈——每次 pull all 都跳过，magpie 从此永远停在旧提交。
+- **根因**：magpie 是浅克隆（pull_projects 的 `--depth 1`）。本地 main 上有 `7499ebb`（"gateway: magpie goroutines answers ahead of the locks…"），author 是**上游维护者 yetone**——并非本地工作，而是上游 rebase/force-push 前短暂存在过的提交，被克隆捕获后成了孤儿（`git diff origin/main...HEAD` 报 `no merge base`）。pull_projects 的 unpushed-commits 保护（`rev-list --count origin/<branch>..HEAD` > 0 即 SKIP）如实触发——保护是对的，但它对「上游历史残影」无从分辨。
+- **判定**：先验证内容归属再决定丢弃——`git grep -l <本地提交引入的符号> origin/main` 实测 `goroutinesRefused` / `dumpFirst` 全部存在于 origin/main 当前代码树 → 内容已在上游，丢弃无损失。
+- **解法**：手动对齐一次：`git -C E:/code/magpie reset --hard origin/main`（reflog 保留 90 天可找回）。之后 ahead=0、工作区干净，下次 pull all 恢复 OK。
+- **教训**：① unpushed-commits / dirty worktree 保护别绕过，但遇到**恒 SKIP** 先查 `git log -1 --format="%an"`——克隆仓库的「本地提交」可能不是你的工作，而是上游历史残影；② 对纯克隆用途的目录，孤儿提交的处置标准是「内容是否已在上游代码树」而非「提交本身」；③ 工作目录下其他活跃克隆（awesome-opencode、oh-my-opencode-slim 等）同样会出现此坑，修法通用。
+
 ## 2026-10-22 git fetch/pull 报 wincredman 无法持久化凭据——非交互环境偶发锁，凭据本体是好的
 
 - **现象**：`git pull`/`git fetch` 连续失败：`fatal: Unable to persist credentials with the 'wincredman' credential store.` → `error: unable to read askpass response from 'C:\Program Files\coreutils\bin\false.exe'` → `fatal: could not read Username for 'https://github.com': terminal prompts disabled`。几分钟前同仓库 pull 还成功，配置（`credential.helper=manager`）未动。
